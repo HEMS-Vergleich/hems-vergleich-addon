@@ -1,0 +1,18 @@
+# HEMS Vergleich, Add-on v0.1
+
+Erstes Gerüst eines Home-Assistant-Add-ons mit zwei Seiten (Ingress, Seitenleiste):
+
+- **Dashboard:** Netzbezug, Einspeisung, PV und Netto-Stromkosten aus der in Home Assistant gespeicherten Historie (7, 30 oder 90 Tage), Tagesdiagramm und Tabelle. Baseline und Optimum sind als Platzhalter vorbereitet.
+- **Konfiguration:** Zähler zuordnen, Tarif (fest oder dynamisch), Anlagendaten. Einstellungen liegen in `/data/settings.json`.
+
+Es wird nichts gesendet. Das Teilen ist in dieser Version bewusst deaktiviert.
+
+## Installation
+1. Dieses Verzeichnis ist das Repo `HEMS-community/hems-community-addon`.
+2. In Home Assistant: Einstellungen, Add-ons, Add-on-Store, Repositories, die Repo-URL eintragen.
+3. Add-on "HEMS Vergleich" installieren und starten.
+
+Alternativ lokal: Ordner `hems_vergleich` nach `/addons/` kopieren.
+
+## Stand
+Die API-Logik ist gegen eine simulierte Home-Assistant-API getestet. Der Docker-Build und der Betrieb unter Ingress in einem echten Home Assistant sind noch nicht geprüft.

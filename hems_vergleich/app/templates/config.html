@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Konfiguration</h1>
+
+<div class="panel">
+  <strong>Messwerte zuordnen</strong>
+  <p class="hint">Zähler mit kumulierter Energie in kWh oder Wh, zum Beispiel Netzbezug aus dem Smart Meter.</p>
+  {% for key, label, kind, required in roles %}
+  <label for="e-{{ key }}">{{ label }}{% if required %} *{% endif %}</label>
+  <select id="e-{{ key }}" data-role="{{ key }}" data-kind="{{ kind }}"><option value="">nicht zugeordnet</option></select>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <strong>Tarif</strong>
+  <div class="row">
+    <div>
+      <label for="tariff">Tarifart</label>
+      <select id="tariff"><option value="fixed">Festpreis</option><option value="dynamic">Dynamisch</option></select>
+    </div>
+    <div>
+      <label for="fixed">Arbeitspreis in ct/kWh <span class="hint">(auch Rückfall bei dynamisch)</span></label>
+      <input type="number" step="0.01" id="fixed">
+    </div>
+    <div>
+      <label for="feedin">Einspeisevergütung in ct/kWh</label>
+      <input type="number" step="0.01" id="feedin">
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <strong>Anlage</strong>
+  <p class="hint">Angaben für den späteren Vergleich. Sie bleiben vorerst lokal.</p>
+  <div class="row">
+    <div><label for="pv">PV-Leistung in kWp</label><input type="number" step="0.1" id="pv"></div>
+    <div><label for="battery">Batterie in kWh</label><input type="number" step="0.1" id="battery"></div>
+  </div>
+  <label><input type="checkbox" id="hp"> Wärmepumpe vorhanden</label>
+  <label><input type="checkbox" id="ev"> E-Auto vorhanden</label>
+</div>
+
+<div class="panel">
+  <strong>Daten teilen</strong>
+  <p class="hint">In dieser Version wird nichts gesendet. Das Teilen folgt später und bleibt freiwillig.</p>
+  <label><input type="checkbox" disabled> Anonyme Kennzahlen teilen (noch nicht verfügbar)</label>
+  <p class="notice">Zufällige Installations-ID: <code id="iid"></code></p>
+</div>
+
+<button id="save">Speichern</button><span id="status"></span>
+
+<script>
+const $ = id => document.getElementById(id);
+const num = id => $(id).value === '' ? null : parseFloat($(id).value);
+
+async function init() {
+  const [settings, entities] = await Promise.all([
+    fetch('api/settings').then(r => r.json()),
+    fetch('api/entities').then(r => r.ok ? r.json() : []).catch(() => [])
+  ]);
+  document.querySelectorAll('select[data-role]').forEach(select => {
+    const kind = select.dataset.kind;
+    entities.filter(e => kind === 'price' || /wh$/i.test(e.unit) || e.device_class === 'energy').forEach(e => {
+      const option = document.createElement('option');
+      option.value = e.id;
+      option.textContent = `${e.name} (${e.id})`;
+      select.appendChild(option);
+    });
+    const chosen = settings.entities[select.dataset.role];
+    if (chosen && ![...select.options].some(o => o.value === chosen)) {
+      const option = document.createElement('option');
+      option.value = chosen; option.textContent = chosen;
+      select.appendChild(option);
+    }
+    select.value = chosen || '';
+  });
+  $('tariff').value = settings.tariff_type;
+  $('fixed').value = settings.fixed_price_ct;
+  $('feedin').value = settings.feed_in_ct;
+  $('pv').value = settings.setup.pv_kwp ?? '';
+  $('battery').value = settings.setup.battery_kwh ?? '';
+  $('hp').checked = settings.setup.heat_pump;
+  $('ev').checked = settings.setup.ev;
+  $('iid').textContent = settings.installation_id;
+}
+
+$('save').onclick = async () => {
+  const entities = {};
+  document.querySelectorAll('select[data-role]').forEach(s => { if (s.value) entities[s.dataset.role] = s.value; });
+  const body = {
+    entities,
+    tariff_type: $('tariff').value,
+    fixed_price_ct: num('fixed') ?? 0,
+    feed_in_ct: num('feedin') ?? 0,
+    setup: { pv_kwp: num('pv'), battery_kwh: num('battery'), heat_pump: $('hp').checked, ev: $('ev').checked }
+  };
+  const response = await fetch('api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+  $('status').textContent = response.ok ? 'Gespeichert.' : 'Speichern fehlgeschlagen.';
+};
+init();
+</script>
+{% endblock %}
