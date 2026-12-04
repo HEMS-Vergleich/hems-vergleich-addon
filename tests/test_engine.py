@@ -1,5 +1,5 @@
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -7,6 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hems_vergleich" / "app"))
 
 import heatpump  # noqa: E402
+import household  # noqa: E402
 import measurements as m  # noqa: E402
 import optimizer as o  # noqa: E402
 import tariff  # noqa: E402
@@ -159,3 +160,27 @@ def test_reference_charges_after_return_not_before():
     power, missing = o.reference_charging(car, N, DT)
     assert sum(power[:68]) == 0 and power[68] == pytest.approx(11)
     assert sum(power) * DT == pytest.approx(12 / o.EV_ETA) and missing == pytest.approx(0)
+
+
+def test_heat_pump_timing_counts_without_own_sensor():
+    """Nur Wärmepumpe, kein eigener Messwert: günstiger Betrieb muss besser abschneiden als teurer."""
+    n, dt = 96, 0.25
+    times = [datetime(2026, 12, 2) + timedelta(minutes=15 * i) for i in range(n)]
+    buy = [0.10 if i < 48 else 0.30 for i in range(n)]
+    model = heatpump.calibrate(4300, [8.0] * 8760)
+    heat, cop, demand = heatpump.day_profile(model, [2.0] * n, dt)
+    energy = sum(demand) * dt
+
+    def score(pump):
+        grid = [0.4 + p for p in pump]
+        load, share = household.split(grid, demand, 3.0, times, dt)
+        day = {"dt": dt, "buy": buy, "sell": [0.0] * n, "load": load, "pv": [0.0] * n,
+               "hp": {"max_kw": 3.0, "heat": [h * share for h in heat], "cop": cop,
+                      "demand_kw": [d * share for d in demand]}}
+        actual = sum(b * g * dt for b, g in zip(buy, grid))
+        return o.efficiency(o.reference(day)["cost"], actual, o.optimize(day)["cost"])
+
+    cheap = score([energy / 12 if i < 48 else 0.0 for i in range(n)])
+    expensive = score([0.0 if i < 48 else energy / 12 for i in range(n)])
+    assert cheap > 50
+    assert expensive < 0

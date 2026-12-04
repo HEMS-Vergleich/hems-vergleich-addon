@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import ha
 import heatpump
+import household
 import measurements as m
 import optimizer
 import settings as config
@@ -25,7 +26,7 @@ STEP = 900
 DT = STEP / 3600
 MIN_COVERAGE = 0.8
 REFRESH_TODAY = 15 * 60
-RULES_VERSION = 2
+RULES_VERSION = 3
 LOCK = threading.Lock()
 
 
@@ -139,8 +140,6 @@ def compute(day, settings=None):
         wanted.append(ids["battery_soc"])
     if devices["ev"]:
         wanted.append(ids["ev_soc"])
-    if devices["hp"]:
-        wanted.append(ids["hp_power"])
     wanted = sorted({w for w in wanted if w})
     history = ha.history(
         wanted,
@@ -205,7 +204,6 @@ def compute(day, settings=None):
 
     # Wärmepumpe
     hp = None
-    hp_actual = [0.0] * done
     model_info = None
     if devices["hp"]:
         temps = [sources.at_hour(weather, "temperature", ts) for ts in edges[:-1]]
@@ -220,23 +218,7 @@ def compute(day, settings=None):
             "climate_source": origin,
             "degree_days_year": round(sum(max(0.0, heatpump.HEATING_LIMIT_C - t) for t in climate) / 24
                                       * 8760 / len(climate)),
-            "measured": False,
         }
-        if ids["hp_power"]:
-            values = slots("hp_power", lambda v: max(0.0, v))
-            if sum(v is not None for v in values) >= MIN_COVERAGE * done:
-                hp_actual = [v or 0.0 for v in values]
-                # Gemessene Menge verschieben: gleiche Wärme, nur zu anderen Zeiten.
-                delivered = [p * c * DT for p, c in zip(hp_actual, cop[:done])]
-                # Ohne Optimierung liefe dieselbe Menge nach Bedarf, nicht zu den gemessenen Zeiten.
-                modelled = sum(heat[:done])
-                scale = sum(delivered) / modelled if modelled > 0 else 0.0
-                hp["heat"] = delivered + heat[done:]
-                hp["demand_kw"] = [p * scale for p in demand_kw[:done]] + demand_kw[done:]
-                model_info["measured"] = True
-        if not model_info["measured"]:
-            hp_actual = [min(hp["max_kw"], p) for p in demand_kw[:done]]
-
     # E-Auto
     ev = None
     ev_home = [0.0] * done
@@ -258,8 +240,13 @@ def compute(day, settings=None):
               "plugged_from": min(starts) if starts else 0}
 
     # Haushaltslast = alles, was weder verschiebbar noch erzeugt ist
-    load = [i - e + p + d - c - v - h for i, e, p, d, c, v, h in
-            zip(imports, exports, pv, bat_discharge, bat_charge, ev_home, hp_actual)]
+    load = [i - e + p + d - c - v for i, e, p, d, c, v in
+            zip(imports, exports, pv, bat_discharge, bat_charge, ev_home)]
+    if hp:
+        # Ohne Messwert der Wärmepumpe: Rest nach Modellbedarf als Standardlastprofil verteilen
+        load, share = household.split(load, hp["demand_kw"][:done], hp["max_kw"], day_local[:done], DT)
+        for field in ("heat", "demand_kw"):
+            hp[field] = [v * share for v in hp[field][:done]] + hp[field][done:]
 
     actual_cost = sum((b * i - s * e) * DT for b, s, i, e in zip(buy, sell, imports, exports))
 
@@ -288,7 +275,7 @@ def compute(day, settings=None):
     forecast_pv = list(pv)
     forecast_load = list(load)
     if not complete:
-        # Hüllkurve für den ganzen Tag: Rest aus Wettervorhersage und mittlerem Verbrauch
+        # Optimum für den ganzen Tag: Rest aus Wettervorhersage und mittlerem Verbrauch
         profile = average_profile(day, "load", zone)
         fallback = sum(load) / done
         factor = pv_forecast_factor(day, pv, gti[:done]) if devices["pv"] else 0.0

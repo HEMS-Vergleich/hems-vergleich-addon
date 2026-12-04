@@ -14,6 +14,11 @@ Je Tag (lokale Zeit, 15-Minuten-Schritte) ein gemischt-ganzzahliges lineares Pro
 minimiere Bezugskosten minus Einspeiseerlös. Perfekte Voraussicht für den Tag.
 
 - **Haushaltslast:** aus den Messwerten abgeleitet, nicht verschiebbar. PV darf abgeregelt werden.
+  Mit Wärmepumpe gibt es dafür keinen eigenen Messwert: Vom gemessenen Verbrauch wird der modellierte
+  Tagesbedarf der Wärmepumpe abgezogen und der Rest nach dem Standardlastprofil BDEW H25 verteilt
+  (Daten über [demandlib](https://github.com/oemof/demandlib), oemof, MIT). Abweichungen davon im
+  Tagesverlauf, auch durch Kochen oder Waschen, zählen damit für oder gegen das HEMS. Feiertage werden
+  nicht erkannt.
 - **Heimspeicher:** 0 bis 100 % der nutzbaren Kapazität, Laden/Entladen mit 0,5 C, 92 % je Richtung,
   keine Einspeisung aus dem Speicher. Start- und Endstand wie gemessen.
 - **E-Auto:** bis 11 kW, 93 %. Deutlich sinkender Ladestand = unterwegs. Ladestand nie unter 0.

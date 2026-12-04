@@ -15,7 +15,7 @@ DEFAULTS = {
     "devices": {"pv": False, "battery": False, "hp": False, "ev": False},
     "entities": {
         "grid_import": "", "grid_export": "", "pv_power": "",
-        "battery_soc": "", "ev_soc": "", "hp_power": "",
+        "battery_soc": "", "ev_soc": "",
     },
     "grid_invert": False,
     "battery_kwh": None,

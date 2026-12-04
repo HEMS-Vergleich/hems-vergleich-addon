@@ -47,7 +47,7 @@
     <h2>Netzbezug und Einspeisung</h2>
     <div class="legend">
       <span><i class="line"></i>Gemessen</span>
-      <span><i class="line opt"></i>Hüllkurve (optimal)</span>
+      <span><i class="line opt"></i>Optimum</span>
       <span class="hint">über 0: Bezug · unter 0: Einspeisung</span>
     </div>
     <div class="chart" id="chart-power"></div>
@@ -113,7 +113,7 @@ function render(week) {
   const until = new Date((data.series.time[0] + data.measured_slots * 900) * 1000)
     .toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: data.time_zone });
   $('eff').textContent = data.efficiency == null ? '–' : `${de(data.efficiency, 0)} %`;
-  let note = data.complete ? 'Dieser Tag, 100 % = optimaler Fahrplan, 0 % = ohne Optimierung' : `Vorläufig, Stand ${until} Uhr`;
+  let note = data.complete ? 'Dieser Tag, 100 % = Optimum, 0 % = ohne Optimierung' : `Vorläufig, Stand ${until} Uhr`;
   if (data.efficiency == null) note = 'An diesem Tag gab es bisher kaum etwas zu optimieren (unter 5 ct Unterschied).';
   else if (data.efficiency > 100) note += '. Über 100 %: Messwerte oder Annahmen passen nicht ganz zusammen.';
   else if (data.efficiency < 0) note += '. Unter 0 %: teurer als ohne Optimierung.';
@@ -127,18 +127,18 @@ function render(week) {
   const card = (label, value, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${sub || ''}</div></div>`;
   $('cards').innerHTML = [
     card('Stromkosten', `${de(k.cost_actual, 2)} €`, 'gemessen, Bezug minus Einspeiseerlös'),
-    card('Optimal möglich', `${de(k.cost_optimum, 2)} €`, `Abstand ${de(k.cost_actual - k.cost_optimum, 2)} €`),
+    card('Optimum', `${de(k.cost_optimum, 2)} €`, `Abstand ${de(k.cost_actual - k.cost_optimum, 2)} €`),
     card('Ohne Optimierung', `${de(k.cost_reference, 2)} €`, `gespart: ${de(k.cost_reference - k.cost_actual, 2)} €`),
     card('Verbrauch', `${de(k.consumption_kwh)} kWh`, [k.hp_kwh != null ? `Wärmepumpe ${de(k.hp_kwh)}` : '', k.ev_home_kwh != null ? `Auto zuhause ${de(k.ev_home_kwh)}` : '', k.ev_external_kwh ? `extern geladen ${de(k.ev_external_kwh)}` : ''].filter(Boolean).join(' · ')),
-    card('Netzbezug', `${de(k.import_kwh)} kWh`, `optimal: ${de(k.import_optimum_kwh)} kWh`),
-    card('Einspeisung', `${de(k.export_kwh)} kWh`, `optimal: ${de(k.export_optimum_kwh)} kWh`),
+    card('Netzbezug', `${de(k.import_kwh)} kWh`, `Optimum: ${de(k.import_optimum_kwh)} kWh`),
+    card('Einspeisung', `${de(k.export_kwh)} kWh`, `Optimum: ${de(k.export_optimum_kwh)} kWh`),
     k.pv_kwh != null ? card('PV-Erzeugung', `${de(k.pv_kwh)} kWh`) : ''
   ].join('');
 
   charts();
   table();
   const m = data.hp_model;
-  $('assumptions').textContent = m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). ${m.measured ? 'Verschoben wird die gemessene Wärmemenge.' : 'Tagesbedarf aus dem Modell.'}` : '';
+  $('assumptions').textContent = m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '';
 }
 
 function niceStep(range) {
@@ -159,10 +159,6 @@ function chart(box, lines, unit, height, digits) {
   const y = v => top + (height - top - bottom) * (hi - v) / (hi - lo);
   const clock = i => new Date(s.time[i] * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: data.time_zone });
   let svg = '';
-  if (data.measured_slots < n) {
-    svg += `<rect x="${x(data.measured_slots)}" y="${top}" width="${x(n) - x(data.measured_slots)}" height="${height - top - bottom}" fill="var(--surface-sunken)"/>`;
-    if (n - data.measured_slots > 12) svg += `<text x="${x(data.measured_slots) + 4}" y="${top + 12}">Prognose</text>`;
-  }
   for (let v = lo; v <= hi + step / 2; v += step) {
     svg += `<line class="${Math.abs(v) < step / 2 ? 'zero' : 'grid'}" x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}"/><text x="${left - 6}" y="${y(v) + 4}" text-anchor="end">${de(v, step < 1 ? 1 : 0)}</text>`;
   }
@@ -200,14 +196,14 @@ function charts() {
   const s = data.series;
   chart($('chart-power'), [
     { name: 'Gemessen', values: s.actual, color: 'var(--chart-netz)' },
-    { name: 'Optimal', values: s.optimum, color: 'var(--chart-pv)', dash: true }
+    { name: 'Optimum', values: s.optimum, color: 'var(--chart-pv)', dash: true }
   ], 'kW', 260, 2);
   chart($('chart-price'), [{ name: 'Preis', values: s.price.map(v => v == null ? null : v * 100), color: 'var(--text-muted)' }], 'ct/kWh', 140, 1);
 }
 
 function table() {
   const s = data.series;
-  const columns = [['Gemessen kW', s.actual], ['Optimal kW', s.optimum], ['Preis ct', s.price.map(v => v * 100)],
+  const columns = [['Gemessen kW', s.actual], ['Optimum kW', s.optimum], ['Preis ct', s.price.map(v => v * 100)],
     ['Speicher kW', s.opt_battery], ['Auto kW', s.opt_ev], ['Wärmepumpe kW', s.opt_hp]].filter(c => c[1]);
   const hours = new Map();
   s.time.forEach((ts, i) => {
