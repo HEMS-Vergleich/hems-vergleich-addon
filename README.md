@@ -8,7 +8,7 @@ Erstes Gerüst eines Home-Assistant-Add-ons mit zwei Seiten (Ingress, Seitenleis
 Es wird nichts gesendet. Das Teilen ist in dieser Version bewusst deaktiviert.
 
 ## Installation
-1. Dieses Verzeichnis ist das Repo `HEMS-community/hems-community-addon`.
+1. Dieses Verzeichnis ist das Repo für das Add-on (https://hems-vergleich.org).
 2. In Home Assistant: Einstellungen, Add-ons, Add-on-Store, Repositories, die Repo-URL eintragen.
 3. Add-on "HEMS Vergleich" installieren und starten.
 
