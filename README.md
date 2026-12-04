@@ -16,3 +16,6 @@ Alternativ lokal: Ordner `hems_vergleich` nach `/addons/` kopieren.
 
 ## Stand
 Die API-Logik ist gegen eine simulierte Home-Assistant-API getestet. Der Docker-Build und der Betrieb unter Ingress in einem echten Home Assistant sind noch nicht geprüft.
+
+## Neue Version veröffentlichen
+Version in `.release-version` ändern und auf `main` pushen. GitHub Actions baut die Images und trägt die Version danach in `config.yaml` ein. `version` dort nicht von Hand ändern.
