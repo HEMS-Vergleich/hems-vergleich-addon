@@ -2,7 +2,7 @@ name: HEMS Vergleich
 version: "0.1.0"
 slug: hems_vergleich
 description: Wertet dein Heimenergiemanagement lokal aus, mit Dashboard und Konfiguration.
-url: https://github.com/HEMS-community/hems-community-addon
+url: https://hems-vergleich.org
 arch:
   - aarch64
   - amd64
