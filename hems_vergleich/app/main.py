@@ -1,4 +1,4 @@
-"""HEMS Vergleich, Add-on v0.1: Dashboard und Konfiguration.
+"""HEMS-Vergleich, Add-on v0.2: Dashboard und Konfiguration.
 
 Alles wird lokal aus der Home-Assistant-Historie gerechnet. Es wird nichts gesendet.
 """

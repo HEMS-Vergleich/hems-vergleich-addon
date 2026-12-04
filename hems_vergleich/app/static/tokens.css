@@ -1,0 +1,81 @@
+/* HEMS-Vergleich */
+:root{
+  --bg: #F4F6FA;
+  --surface: #FFFFFF;
+  --surface-sunken: #E9EDF5;
+  --text: #14213D;
+  --text-muted: #4A5878;
+  --border: #D6DCE8;
+  --border-strong: #6F7D9B;
+  --primary: #2D5BC0;
+  --on-primary: #FFFFFF;
+  --accent: #FFC933;
+  --on-accent: #14213D;
+  --success: #146C43;
+  --success-bg: #E3F4EA;
+  --warning: #964A00;
+  --warning-bg: #FDEEDC;
+  --danger: #B42318;
+  --danger-bg: #FCE9E7;
+  --info: #1F5FAD;
+  --info-bg: #E5EFFB;
+  --brand-navy: #14213D;
+  --brand-blue: #6C95EA;
+  --brand-steel: #8FA3C8;
+  --chart-pv: #B97F00;
+  --chart-speicher: #0F8F74;
+  --chart-eauto: #7A4FC4;
+  --chart-waermepumpe: #C4503A;
+  --chart-netz: #2F62C9;
+  --chart-haushalt: #B8447F;
+  --chart-community: #7C879E;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark){
+ :root{
+  --bg: #0E1424;
+  --surface: #162038;
+  --surface-sunken: #0A0F1C;
+  --text: #EEF2FA;
+  --text-muted: #A9B5CF;
+  --border: #2C3A5C;
+  --border-strong: #7283AC;
+  --primary: #8AAEF5;
+  --on-primary: #0E1424;
+  --success: #5FD39A;
+  --success-bg: #12301F;
+  --warning: #FFAD5C;
+  --warning-bg: #3A2610;
+  --danger: #FF8A80;
+  --danger-bg: #3D1B1B;
+  --info: #82B4F5;
+  --info-bg: #122A4A;
+  --chart-pv: #B98A12;
+  --chart-speicher: #1FA386;
+  --chart-eauto: #9B72E0;
+  --chart-waermepumpe: #DE6A52;
+  --chart-netz: #4E86E8;
+  --chart-haushalt: #D05C98;
+  --chart-community: #8A94A6;
+ }
+}
+@font-face{font-family:"Space Grotesk";font-weight:700;font-display:swap;src:url("fonts/space-grotesk-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-weight:400;font-display:swap;src:url("fonts/inter-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-weight:500;font-display:swap;src:url("fonts/inter-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-weight:600;font-display:swap;src:url("fonts/inter-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2")}
+

@@ -1,5 +1,5 @@
-name: HEMS Vergleich
-version: "0.1.0"
+name: HEMS-Vergleich
+version: "0.2.0"
 slug: hems_vergleich
 description: Wertet dein Heimenergiemanagement lokal aus, mit Dashboard und Konfiguration.
 url: https://hems-vergleich.org
@@ -12,5 +12,5 @@ boot: auto
 homeassistant_api: true
 ingress: true
 ingress_port: 8099
-panel_icon: mdi:chart-line
-panel_title: HEMS Vergleich
+panel_icon: mdi:chart-bar
+panel_title: HEMS-Vergleich

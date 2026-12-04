@@ -3,7 +3,7 @@
 <h1>Konfiguration</h1>
 
 <div class="panel">
-  <strong>Messwerte zuordnen</strong>
+  <h2>Messwerte zuordnen</h2>
   <p class="hint">Zähler mit kumulierter Energie in kWh oder Wh, zum Beispiel Netzbezug aus dem Smart Meter.</p>
   {% for key, label, kind, required in roles %}
   <label for="e-{{ key }}">{{ label }}{% if required %} *{% endif %}</label>
@@ -12,7 +12,7 @@
 </div>
 
 <div class="panel">
-  <strong>Tarif</strong>
+  <h2>Tarif</h2>
   <div class="row">
     <div>
       <label for="tariff">Tarifart</label>
@@ -30,7 +30,7 @@
 </div>
 
 <div class="panel">
-  <strong>Anlage</strong>
+  <h2>Anlage</h2>
   <p class="hint">Angaben für den späteren Vergleich. Sie bleiben vorerst lokal.</p>
   <div class="row">
     <div><label for="pv">PV-Leistung in kWp</label><input type="number" step="0.1" id="pv"></div>
@@ -41,13 +41,13 @@
 </div>
 
 <div class="panel">
-  <strong>Daten teilen</strong>
+  <h2>Daten teilen</h2>
   <p class="hint">In dieser Version wird nichts gesendet. Das Teilen folgt später und bleibt freiwillig.</p>
   <label><input type="checkbox" disabled> Anonyme Kennzahlen teilen (noch nicht verfügbar)</label>
   <p class="notice">Zufällige Installations-ID: <code id="iid"></code></p>
 </div>
 
-<button id="save">Speichern</button><span id="status"></span>
+<button id="save">Speichern</button><span id="status" role="status"></span>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -95,7 +95,8 @@ $('save').onclick = async () => {
     setup: { pv_kwp: num('pv'), battery_kwh: num('battery'), heat_pump: $('hp').checked, ev: $('ev').checked }
   };
   const response = await fetch('api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
-  $('status').textContent = response.ok ? 'Gespeichert.' : 'Speichern fehlgeschlagen.';
+  $('status').textContent = response.ok ? '✓ Gespeichert.' : '× Speichern fehlgeschlagen.';
+  $('status').className = response.ok ? 'ok' : 'fail';
 };
 init();
 </script>
