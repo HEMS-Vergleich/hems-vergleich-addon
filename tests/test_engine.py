@@ -1,0 +1,161 @@
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hems_vergleich" / "app"))
+
+import heatpump  # noqa: E402
+import measurements as m  # noqa: E402
+import optimizer as o  # noqa: E402
+import tariff  # noqa: E402
+
+N, DT = 96, 0.25
+
+
+def make(buy=None, sell=0.0, load=0.3, pv=None, **devices):
+    day = {"dt": DT, "buy": buy or [0.40 if 68 <= t < 80 else 0.15 if t < 24 else 0.30 for t in range(N)],
+           "sell": [sell] * N, "load": [load] * N, "pv": pv or [0.0] * N}
+    day.update(devices)
+    return day
+
+
+def check_balance(day, r):
+    for t in range(N):
+        generated = r["import"][t] + r["battery_discharge"][t] + day["pv"][t]
+        used = day["load"][t] + r["battery_charge"][t] + r["ev"][t] + r["hp"][t] + r["export"][t]
+        assert generated >= used - 1e-6   # Differenz = abgeregelte PV
+
+
+def test_battery_limits_and_benefit():
+    day = make(battery={"kwh": 10, "start": 2.0, "end": 2.0})
+    r = o.optimize(day)
+    check_balance(day, r)
+    assert max(r["battery_charge"] + r["battery_discharge"]) <= 5 + 1e-6
+    assert min(r["battery_soc"]) >= -1e-6 and max(r["battery_soc"]) <= 10 + 1e-6
+    assert r["battery_soc"][-1] >= 2 - 1e-6
+    assert r["cost"] < o.cost(day, [0.3] * N, [0.0] * N)
+
+
+def test_heat_pump_runs_at_full_power_in_cheapest_slots():
+    day = make(hp={"max_kw": 3.0, "heat": [0.75] * N, "cop": [3.0] * N, "demand_kw": [1.0] * N})
+    r = o.optimize(day)
+    check_balance(day, r)
+    assert sum(r["hp"]) * DT == pytest.approx(24.0)          # 72 kWh Wärme bei COP 3
+    assert all(p == pytest.approx(3.0) for p in r["hp"][:24])  # günstigste 6 Stunden voll
+    assert max(r["hp"][68:80]) == pytest.approx(0.0)
+    assert r["cost"] < o.reference(day)["cost"]
+
+
+def ev(start, end, drive=None, external=None, away=None, kwh=60):
+    return {"kwh": kwh, "start": start, "end": end, "drive": drive or [0.0] * N,
+            "external": external or [0.0] * N, "away": away or [False] * N}
+
+
+def test_ev_never_below_zero_and_not_charging_while_away():
+    drive, away = [0.0] * N, [False] * N
+    for t in range(32, 40):
+        drive[t], away[t] = 2.5, True   # 20 kWh Fahrt ab 8 Uhr
+    day = make(ev=ev(5.0, 5.0, drive=drive, away=away))
+    r = o.optimize(day)
+    check_balance(day, r)
+    assert min(r["ev_soc"]) >= -1e-6
+    assert max(r["ev"]) <= 11 + 1e-6
+    assert all(r["ev"][t] == 0 for t in range(32, 40))
+    assert sum(r["ev"]) * DT == pytest.approx(20 / o.EV_ETA, rel=1e-3)
+
+
+def test_fast_charge_reduces_home_charging():
+    # 20 % am Start, Fahrt 20 %, Schnellladen +20 %, Fahrt 20 %; am Ende 0 %
+    drive, external, away = [0.0] * N, [0.0] * N, [False] * N
+    drive[40], external[44], drive[48] = 12.0, 12.0, 12.0
+    for t in range(40, 52):
+        away[t] = True
+    r = o.optimize(make(ev=ev(12.0, 0.0, drive=drive, external=external, away=away)))
+    assert sum(r["ev"]) == pytest.approx(0, abs=1e-6)
+    assert min(r["ev_soc"]) >= -1e-6
+
+
+def test_negative_prices_no_arbitrage_between_import_and_export():
+    buy = [-0.05 if 40 <= t < 56 else 0.30 for t in range(N)]
+    pv = [4.0 if 36 <= t < 60 else 0.0 for t in range(N)]
+    day = make(buy=buy, sell=0.08, pv=pv, battery={"kwh": 10, "start": 0.0, "end": 0.0})
+    r = o.optimize(day)
+    assert all(min(r["import"][t], r["export"][t]) < 1e-5 for t in range(N))
+    assert all(min(r["battery_charge"][t], r["battery_discharge"][t]) < 1e-5 for t in range(40, 56))
+    assert all(r["export"][t] <= pv[t] + 1e-6 for t in range(N))
+
+
+def test_efficiency_scale():
+    assert o.efficiency(10, 10, 6) == 0
+    assert o.efficiency(10, 6, 6) == 100
+    assert o.efficiency(10, 8, 6) == 50
+    assert o.efficiency(10, 8, 9.99) is None
+
+
+def test_heat_pump_calibration_reproduces_annual_consumption():
+    year = [-2 + 12 * (1 + __import__("math").sin(h / 8760 * 6.283)) for h in range(8760)]
+    model = heatpump.calibrate(4300, year)
+    _, _, power = heatpump.day_profile(model, year, 1.0)
+    assert sum(power) == pytest.approx(4300)
+    assert heatpump.cop_heating(0) == pytest.approx(3.19)
+
+
+def edges():
+    return [t * 900.0 for t in range(N + 1)]
+
+
+def charge_points(kw, start_hour, percent, capacity=60.0):
+    points, soc, ts = [(-3600.0, 20)], 20, start_hour * 3600.0
+    for _ in range(percent):
+        ts += capacity / 100 / 0.93 / kw * 3600
+        soc += 1
+        points.append((ts, soc))
+    return points
+
+
+def test_ev_detection_home_fast_and_away():
+    plenty = [3.0] * N
+    home, external, _, _ = m.ev_flows(charge_points(11, 2, 20), 60, edges(), plenty)
+    assert sum(home) == pytest.approx(12 / 0.93) and sum(external) == 0
+    home, external, _, away = m.ev_flows(charge_points(120, 12, 20), 60, edges(), plenty)
+    assert sum(external) == pytest.approx(12) and sum(home) == 0 and any(away)
+    # 11 kW auswärts: am Haus kam diese Energie nie an
+    home, external, _, _ = m.ev_flows(charge_points(11, 10, 20), 60, edges(), [0.05] * N)
+    assert sum(external) == pytest.approx(12)
+
+
+def test_ev_drive_marks_away_but_standby_does_not():
+    _, _, drive, away = m.ev_flows([(0, 80), (30000, 75), (30600, 70)], 60, edges(), [1.0] * N)
+    assert sum(drive) == pytest.approx(6.0) and any(away)
+    _, _, drive, away = m.ev_flows([(0, 80), (40000, 79), (80000, 78)], 60, edges(), [1.0] * N)
+    assert sum(drive) > 0 and not any(away)
+
+
+def test_power_slots_time_weighted():
+    values = m.power_slots([(0, 1000.0), (450, 3000.0)], 0.001, [0, 900, 1800])
+    assert values == [pytest.approx(2.0), pytest.approx(3.0)]
+    assert m.power_slots([(0, None)], 1, [0, 900]) == [None]
+
+
+def test_tariffs():
+    evening = datetime(2026, 12, 4, 18, 0)  # Freitag
+    config = {"type": "dynamic", "modul3": True, "m3": {
+        "quarters": [4], "ht_ct": 12, "st_ct": 8, "nt_ct": 2,
+        "ht_windows": [{"from": "17:00", "to": "20:00", "days": "week"}],
+        "nt_windows": [{"from": "22:00", "to": "06:00", "days": "all"}]}}
+    assert tariff.buy_price(evening, 0.10, config) == pytest.approx(0.239)
+    assert tariff.buy_price(evening.replace(hour=23), 0.10, config) == pytest.approx(0.139)
+    assert tariff.buy_price(evening.replace(month=7), 0.10, config) == pytest.approx(0.199)
+    assert tariff.sell_price(-0.02, {"type": "spot"}) == 0
+
+
+def test_reference_charges_after_return_not_before():
+    drive, away = [0.0] * N, [False] * N
+    for t in range(60, 68):
+        drive[t], away[t] = 1.5, True
+    car = dict(ev(30.0, 30.0, drive=drive, away=away), plugged_from=68)
+    power, missing = o.reference_charging(car, N, DT)
+    assert sum(power[:68]) == 0 and power[68] == pytest.approx(11)
+    assert sum(power) * DT == pytest.approx(12 / o.EV_ETA) and missing == pytest.approx(0)

@@ -1,5 +1,16 @@
 # Änderungen
 
+## 0.3.0
+- Effizienz in Prozent: gemessene Stromkosten gegen den kostenoptimalen Tagesfahrplan (Hüllkurve) und den Betrieb ohne Optimierung
+- Dashboard mit 24-Stunden-Verlauf, Strompreis und Blättern durch frühere Tage
+- Konfiguration je Anlage (PV, Heimspeicher, Wärmepumpe, E-Auto), jede Eingabe wird sofort gespeichert
+- Sensorauswahl mit Suche, Filter nach Einheit und Vorschlägen
+- Behoben: Die Sensorliste blieb leer, weil das Zugriffstoken nicht gelesen wurde
+- Börsenpreise automatisch (energy-charts.info), § 14a Modul 3, Stufentarif mit Zeitfenstern
+- Auswahl des eingesetzten HEMS
+- Feste Navigation, Hinweis bei unvollständiger Konfiguration
+- Nach dem Update bitte die Sensoren neu zuordnen (jetzt Leistungssensoren in W/kW statt Zähler)
+
 ## 0.2.1
 - Fertig gebaute Images: Installation und Update ohne Bau auf dem Gerät
 

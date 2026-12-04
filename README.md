@@ -1,21 +1,39 @@
-# HEMS-Vergleich, Add-on v0.2
+# HEMS-Vergleich, Add-on
 
-Erstes Gerüst eines Home-Assistant-Add-ons mit zwei Seiten (Ingress, Seitenleiste):
+Home-Assistant-Add-on (Ingress, Seitenleiste), das misst, wie gut dein Heimenergiemanagement die
+Möglichkeiten eines Tages ausschöpft.
 
-- **Dashboard:** Netzbezug, Einspeisung, PV und Netto-Stromkosten aus der in Home Assistant gespeicherten Historie (7, 30 oder 90 Tage), Tagesdiagramm und Tabelle. Baseline und Optimum sind als Platzhalter vorbereitet.
-- **Konfiguration:** Zähler zuordnen, Tarif (fest oder dynamisch), Anlagendaten. Einstellungen liegen in `/data/settings.json`.
+**Effizienz** = (Kosten ohne Optimierung − tatsächliche Kosten) / (Kosten ohne Optimierung − optimale Kosten).
 
-Es wird nichts gesendet. Das Teilen ist in dieser Version bewusst deaktiviert.
+Alles wird lokal gerechnet. Nach außen gehen nur Abfragen der Börsenpreise (energy-charts.info) und
+des Wetters (open-meteo.com, Standort auf zwei Nachkommastellen gerundet).
+
+## So wird gerechnet
+
+Je Tag (lokale Zeit, 15-Minuten-Schritte) ein gemischt-ganzzahliges lineares Programm (HiGHS):
+minimiere Bezugskosten minus Einspeiseerlös. Perfekte Voraussicht für den Tag.
+
+- **Haushaltslast:** aus den Messwerten abgeleitet, nicht verschiebbar. PV darf abgeregelt werden.
+- **Heimspeicher:** 0 bis 100 % der nutzbaren Kapazität, Laden/Entladen mit 0,5 C, 92 % je Richtung,
+  keine Einspeisung aus dem Speicher. Start- und Endstand wie gemessen.
+- **E-Auto:** bis 11 kW, 93 %. Deutlich sinkender Ladestand = unterwegs. Ladestand nie unter 0.
+  Schnellladen und Laden auswärts werden erkannt und als extern übernommen. Endstand wie gemessen.
+- **Wärmepumpe:** Wärmebedarf aus Jahresstromverbrauch und Außentemperatur (Heizgrenze 17 °C,
+  18 % Warmwasser). COP = 5,5 − (Zieltemperatur − Außentemperatur)/20, Heizkurve Niveau 0, Steigung 1,2.
+  Die Wärme eines Tages darf in beliebige Zeitschritte gelegt werden, bis zur maximalen Leistung.
+  Gebäudeträgheit und Komfortgrenzen sind **nicht** modelliert.
+- **Ohne Optimierung:** Auto lädt sofort, Speicher nur Eigenverbrauch, Wärmepumpe nach Bedarf.
+
+Ergebnisse liegen unter `/data/days` und bleiben auch erhalten, wenn Home Assistant die Historie löscht.
+Gerechnet wird auf Knopfdruck, beim Öffnen des Dashboards und nachts für den Vortag.
 
 ## Installation
-1. Dieses Verzeichnis ist das Repo für das Add-on (https://hems-vergleich.org).
-2. In Home Assistant: Einstellungen, Add-ons, Add-on-Store, Repositories, die Repo-URL eintragen.
-3. Add-on "HEMS-Vergleich" installieren und starten.
+In Home Assistant: Einstellungen, Apps, App-Store, Repositories,
+`https://github.com/HEMS-Vergleich/hems-vergleich-addon` eintragen, "HEMS-Vergleich" installieren.
 
-Alternativ lokal: Ordner `hems_vergleich` nach `/addons/` kopieren.
-
-## Stand
-Die API-Logik ist gegen eine simulierte Home-Assistant-API getestet. Der Docker-Build und der Betrieb unter Ingress in einem echten Home Assistant sind noch nicht geprüft.
+## Entwicklung
+`python3 -m pytest tests` prüft den Optimierer und die Messwertauswertung.
 
 ## Neue Version veröffentlichen
-Version in `.release-version` ändern und auf `main` pushen. GitHub Actions baut die Images und trägt die Version danach in `config.yaml` ein. `version` dort nicht von Hand ändern.
+Version in `.release-version` ändern und auf `main` pushen. GitHub Actions baut die Images und trägt die
+Version danach in `config.yaml` ein. `version` dort nicht von Hand ändern.

@@ -1,102 +1,364 @@
 {% extends "base.html" %}
 {% block content %}
+<style>
+  .combo { position:relative; max-width:560px; }
+  .combo input[type=text] { width:100%; max-width:none; padding-right:36px; }
+  .combo-clear { position:absolute; right:4px; top:4px; padding:2px 10px; background:transparent; color:var(--text-muted); font-size:18px; }
+  .combo-list { position:absolute; z-index:15; left:0; right:0; max-height:320px; overflow-y:auto; margin-top:4px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-md); box-shadow:0 8px 24px rgb(0 0 0 / 20%); }
+  .combo-group { padding:var(--space-2) var(--space-3) 2px; color:var(--text-muted); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .combo-option { padding:var(--space-2) var(--space-3); cursor:pointer; }
+  .combo-option small { display:block; color:var(--text-muted); font:400 12px/16px var(--font-mono); overflow-wrap:anywhere; }
+  .combo-option:hover, .combo-option.active { background:var(--surface-sunken); }
+  .combo-option.selected { font-weight:600; }
+  .chips { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:var(--space-3); margin-bottom:var(--space-6); }
+  .chips button { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-4); background:var(--surface); color:var(--text); border:1px solid var(--border-strong); font-size:15px; text-align:left; }
+  .chips button::before { content:"+"; width:20px; font:700 18px/20px var(--font-display); text-align:center; color:var(--text-muted); }
+  .chips button[aria-pressed=true] { border:2px solid var(--primary); background:var(--surface-sunken); font-weight:600; }
+  .chips button[aria-pressed=true]::before { content:"✓"; color:var(--primary); }
+  .device { border-left:4px solid var(--stripe); }
+  .check { display:flex; gap:var(--space-2); align-items:center; font-weight:400; }
+  .inline { display:flex; gap:var(--space-4); flex-wrap:wrap; }
+  .windows { margin-top:var(--space-2); }
+  .window { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; margin-bottom:var(--space-2); }
+  .window input, .window select { width:auto; }
+  button.secondary { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
+  .actions { position:sticky; bottom:0; z-index:10; display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; padding:var(--space-3) 0; background:var(--bg); border-top:1px solid var(--border); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+</style>
+
 <h1>Konfiguration</h1>
+<p class="hint">Jede Eingabe wird sofort gespeichert.</p>
+<div id="load-error" class="alert danger" hidden></div>
 
 <div class="panel">
-  <h2>Messwerte zuordnen</h2>
-  <p class="hint">Zähler mit kumulierter Energie in kWh oder Wh, zum Beispiel Netzbezug aus dem Smart Meter.</p>
-  {% for key, label, kind, required in roles %}
-  <label for="e-{{ key }}">{{ label }}{% if required %} *{% endif %}</label>
-  <select id="e-{{ key }}" data-role="{{ key }}" data-kind="{{ kind }}"><option value="">nicht zugeordnet</option></select>
-  {% endfor %}
+  <h2>Dein HEMS</h2>
+  <label>Welches Energiemanagement setzt du ein?</label>
+  <div id="hems" data-label="HEMS"></div>
+  <p class="hint">Liste nach <a href="https://hems-finder.org" target="_blank" rel="noopener">hems-finder.org</a>, ergänzt um EVCC und Eigenbau.</p>
 </div>
 
 <div class="panel">
-  <h2>Tarif</h2>
+  <h2>Netzanschluss</h2>
+  <label>Netzbezug (W oder kW) *</label>
+  <div data-sensor="grid_import" data-label="Netzbezug"></div>
+  <label>Netzeinspeisung (W oder kW)</label>
+  <div data-sensor="grid_export" data-label="Netzeinspeisung"></div>
+  <p class="hint">Leer lassen, wenn derselbe Sensor beides misst (Einspeisung als negativer Wert).</p>
+  <label class="check" id="invert-row"><input type="checkbox" data-key="grid_invert"> Vorzeichen ist umgekehrt (positiv = Einspeisung)</label>
+</div>
+
+<h2>Welche Anlagen hast du?</h2>
+<div class="chips">
+  <button type="button" data-device="pv" aria-pressed="false">PV-Anlage</button>
+  <button type="button" data-device="battery" aria-pressed="false">Heimspeicher</button>
+  <button type="button" data-device="hp" aria-pressed="false">Wärmepumpe</button>
+  <button type="button" data-device="ev" aria-pressed="false">E-Auto</button>
+</div>
+
+<div class="panel device" data-panel="pv" style="--stripe:var(--chart-pv)" hidden>
+  <h2>PV-Anlage</h2>
+  <label>Aktuelle PV-Leistung (W oder kW) *</label>
+  <div data-sensor="pv_power" data-label="PV-Leistung"></div>
   <div class="row">
     <div>
-      <label for="tariff">Tarifart</label>
-      <select id="tariff"><option value="fixed">Festpreis</option><option value="dynamic">Dynamisch</option></select>
+      <label for="feed-type">Vergütung der Einspeisung</label>
+      <select id="feed-type" data-key="feed_in.type"><option value="fixed">Feste Vergütung</option><option value="spot">Börsenpreis (Direktvermarktung)</option></select>
     </div>
-    <div>
-      <label for="fixed">Arbeitspreis in ct/kWh <span class="hint">(auch Rückfall bei dynamisch)</span></label>
-      <input type="number" step="0.01" id="fixed">
-    </div>
-    <div>
-      <label for="feedin">Einspeisevergütung in ct/kWh</label>
-      <input type="number" step="0.01" id="feedin">
-    </div>
+    <div id="feed-ct"><label for="feed-value">Einspeisevergütung in ct/kWh *</label><input id="feed-value" type="number" step="0.01" min="0" data-key="feed_in.ct"></div>
   </div>
 </div>
 
-<div class="panel">
-  <h2>Anlage</h2>
-  <p class="hint">Angaben für den späteren Vergleich. Sie bleiben vorerst lokal.</p>
+<div class="panel device" data-panel="battery" style="--stripe:var(--chart-speicher)" hidden>
+  <h2>Heimspeicher</h2>
+  <label for="bat-kwh">Nutzbare Kapazität in kWh *</label>
+  <input id="bat-kwh" type="number" step="0.1" min="0" data-key="battery_kwh">
+  <label>Ladestand des Speichers (%) *</label>
+  <div data-sensor="battery_soc" data-label="Ladestand Speicher"></div>
+  <p class="hint">Annahmen: Laden und Entladen mit bis zu 50 % der Kapazität je Stunde, 92 % Wirkungsgrad je Richtung.</p>
+</div>
+
+<div class="panel device" data-panel="hp" style="--stripe:var(--chart-waermepumpe)" hidden>
+  <h2>Wärmepumpe</h2>
   <div class="row">
-    <div><label for="pv">PV-Leistung in kWp</label><input type="number" step="0.1" id="pv"></div>
-    <div><label for="battery">Batterie in kWh</label><input type="number" step="0.1" id="battery"></div>
+    <div><label for="hp-max">Maximale elektrische Leistung in kW *</label><input id="hp-max" type="number" step="0.1" min="0" data-key="hp_max_kw"></div>
+    <div><label for="hp-annual">Stromverbrauch pro Jahr in kWh *</label><input id="hp-annual" type="number" step="1" min="0" data-key="hp_annual_kwh"></div>
   </div>
-  <label><input type="checkbox" id="hp"> Wärmepumpe vorhanden</label>
-  <label><input type="checkbox" id="ev"> E-Auto vorhanden</label>
+  <label>Aktuelle elektrische Leistung (W oder kW), empfohlen</label>
+  <div data-sensor="hp_power" data-label="Leistung Wärmepumpe"></div>
+  <p class="hint">Ohne Sensor wird der Tagesbedarf aus Jahresverbrauch und Außentemperatur am Standort geschätzt. Mit Sensor wird genau die gemessene Wärmemenge verschoben.</p>
+</div>
+
+<div class="panel device" data-panel="ev" style="--stripe:var(--chart-eauto)" hidden>
+  <h2>E-Auto</h2>
+  <label for="ev-kwh">Batteriegröße in kWh *</label>
+  <input id="ev-kwh" type="number" step="0.1" min="0" data-key="ev_kwh">
+  <label>Ladestand des Autos (%) *</label>
+  <div data-sensor="ev_soc" data-label="Ladestand E-Auto"></div>
+  <p class="hint">Annahmen: Laden mit bis zu 11 kW, 93 % Wirkungsgrad. Sinkt der Ladestand deutlich, gilt das Auto als unterwegs. Schnellladen unterwegs wird erkannt und nicht deinem HEMS angerechnet.</p>
 </div>
 
 <div class="panel">
-  <h2>Daten teilen</h2>
-  <p class="hint">In dieser Version wird nichts gesendet. Das Teilen folgt später und bleibt freiwillig.</p>
-  <label><input type="checkbox" disabled> Anonyme Kennzahlen teilen (noch nicht verfügbar)</label>
-  <p class="notice">Zufällige Installations-ID: <code id="iid"></code></p>
+  <h2>Stromtarif</h2>
+  <label for="tariff-type">Tarifart</label>
+  <select id="tariff-type" data-key="tariff.type">
+    <option value="dynamic">Dynamisch (Börsenpreis)</option>
+    <option value="tiered">Stufentarif</option>
+    <option value="fixed">Festpreis</option>
+  </select>
+
+  <div data-tariff="dynamic">
+    <p class="hint">Der Börsenpreis kommt automatisch von energy-charts.info, plus 19 % MwSt. Fixe Kosten werden nicht gebraucht.</p>
+    <label class="check"><input type="checkbox" data-key="tariff.modul3"> Ich nutze § 14a Modul 3 (zeitvariable Netzentgelte)</label>
+    <div id="m3">
+      <label>Gilt in diesen Quartalen</label>
+      <div class="inline" id="quarters">
+        {% for q in [1,2,3,4] %}<label class="check"><input type="checkbox" value="{{ q }}"> Q{{ q }}</label>{% endfor %}
+      </div>
+      <p class="hint">Netzentgelt je Stufe in ct/kWh inklusive MwSt. Außerhalb der gewählten Quartale gilt die Standardstufe.</p>
+      <div class="row">
+        <div><label>Niedertarif<input type="number" step="0.01" data-key="tariff.m3.nt_ct"></label></div>
+        <div><label>Standardtarif *<input type="number" step="0.01" data-key="tariff.m3.st_ct"></label></div>
+        <div><label>Hochtarif<input type="number" step="0.01" data-key="tariff.m3.ht_ct"></label></div>
+      </div>
+      <label>Zeitfenster Niedertarif</label><div class="windows" data-windows="tariff.m3.nt_windows"></div>
+      <label>Zeitfenster Hochtarif</label><div class="windows" data-windows="tariff.m3.ht_windows"></div>
+    </div>
+  </div>
+
+  <div data-tariff="tiered">
+    <p class="hint">Arbeitspreis je Stufe in ct/kWh inklusive MwSt. Zu allen übrigen Zeiten gilt die Standardstufe.</p>
+    <div class="row">
+      <div><label>Günstige Stufe<input type="number" step="0.01" data-key="tariff.tiers.nt_ct"></label></div>
+      <div><label>Standardstufe *<input type="number" step="0.01" data-key="tariff.tiers.st_ct"></label></div>
+      <div><label>Teure Stufe<input type="number" step="0.01" data-key="tariff.tiers.ht_ct"></label></div>
+    </div>
+    <label>Zeitfenster günstige Stufe</label><div class="windows" data-windows="tariff.tiers.nt_windows"></div>
+    <label>Zeitfenster teure Stufe</label><div class="windows" data-windows="tariff.tiers.ht_windows"></div>
+  </div>
+
+  <div data-tariff="fixed">
+    <label for="fixed-ct">Arbeitspreis in ct/kWh *</label>
+    <input id="fixed-ct" type="number" step="0.01" data-key="tariff.fixed_ct">
+  </div>
 </div>
 
-<button id="save">Speichern</button><span id="status" role="status"></span>
+<p class="notice">Alles bleibt in deinem Home Assistant. Zufällige Installations-ID: <code id="iid"></code></p>
 
+<div class="actions">
+  <button type="button" id="compute">Berechnung anstoßen</button>
+  <span id="status" role="status"></span>
+</div>
+
+<script src="static/combo.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const num = id => $(id).value === '' ? null : parseFloat($(id).value);
+const all = selector => [...document.querySelectorAll(selector)];
+let settings, missing = [];
+const combos = {};
 
-async function init() {
-  const [settings, entities] = await Promise.all([
-    fetch('api/settings').then(r => r.json()),
-    fetch('api/entities').then(r => r.ok ? r.json() : []).catch(() => [])
-  ]);
-  document.querySelectorAll('select[data-role]').forEach(select => {
-    const kind = select.dataset.kind;
-    entities.filter(e => kind === 'price' || /wh$/i.test(e.unit) || e.device_class === 'energy').forEach(e => {
-      const option = document.createElement('option');
-      option.value = e.id;
-      option.textContent = `${e.name} (${e.id})`;
-      select.appendChild(option);
-    });
-    const chosen = settings.entities[select.dataset.role];
-    if (chosen && ![...select.options].some(o => o.value === chosen)) {
-      const option = document.createElement('option');
-      option.value = chosen; option.textContent = chosen;
-      select.appendChild(option);
-    }
-    select.value = chosen || '';
-  });
-  $('tariff').value = settings.tariff_type;
-  $('fixed').value = settings.fixed_price_ct;
-  $('feedin').value = settings.feed_in_ct;
-  $('pv').value = settings.setup.pv_kwp ?? '';
-  $('battery').value = settings.setup.battery_kwh ?? '';
-  $('hp').checked = settings.setup.heat_pump;
-  $('ev').checked = settings.setup.ev;
-  $('iid').textContent = settings.installation_id;
+const SENSORS = {
+  grid_import: { kind: 'power', words: ['netzbezug', 'grid_import', 'import', 'bezug', 'from_grid', 'grid', 'netz', 'smartmeter', 'mains'], not: ['einspeis', 'export', 'pv', 'solar', 'batter', 'wallbox', 'heat', 'pump'] },
+  grid_export: { kind: 'power', words: ['einspeis', 'export', 'feed_in', 'feedin', 'to_grid'], not: ['bezug', 'import', 'batter', 'wallbox'] },
+  pv_power: { kind: 'power', words: ['pv', 'solar', 'photovolta', 'erzeug', 'generation', 'production', 'inverter', 'wechselrichter'], not: ['batter', 'grid', 'netz', 'forecast', 'prognose'] },
+  hp_power: { kind: 'power', words: ['wärmepumpe', 'waermepumpe', 'heatpump', 'heat_pump', 'wp', 'compressor', 'kompressor', 'nibe', 'vicare', 'heating'], not: ['pv', 'solar', 'wallbox', 'grid'] },
+  battery_soc: { kind: 'soc', words: ['speicher', 'batter', 'akku', 'storage', 'soc', 'state_of_charge', 'state_of_energy'], not: ['phone', 'handy', 'tablet', 'remote', 'sensor_battery', 'vehicle', 'car', 'tesla', 'auto'] },
+  ev_soc: { kind: 'soc', words: ['ev', 'car', 'auto', 'vehicle', 'fahrzeug', 'tesla', 'ladestand', 'charge_level', 'soc'], not: ['phone', 'handy', 'tablet', 'remote', 'speicher', 'storage', 'wechselrichter'] }
+};
+
+function matches(entity, kind) {
+  if (kind === 'power') return ['W', 'kW', 'MW'].includes(entity.unit);
+  return entity.unit === '%' && ['battery', ''].includes(entity.device_class);
 }
 
-$('save').onclick = async () => {
-  const entities = {};
-  document.querySelectorAll('select[data-role]').forEach(s => { if (s.value) entities[s.dataset.role] = s.value; });
-  const body = {
-    entities,
-    tariff_type: $('tariff').value,
-    fixed_price_ct: num('fixed') ?? 0,
-    feed_in_ct: num('feedin') ?? 0,
-    setup: { pv_kwp: num('pv'), battery_kwh: num('battery'), heat_pump: $('hp').checked, ev: $('ev').checked }
+function score(entity, rule) {
+  const text = `${entity.id} ${entity.name}`.toLowerCase();
+  const tokens = text.split(/[^a-zäöüß0-9]+/);
+  const has = word => word.length <= 3 ? tokens.includes(word) : text.includes(word);
+  let points = rule.words.filter(has).length * 3 - rule.not.filter(has).length * 4;
+  if (entity.device_class === (rule.kind === 'power' ? 'power' : 'battery')) points += 1;
+  if (['unavailable', 'unknown', ''].includes(entity.state)) points -= 2;
+  return points;
+}
+
+function excluded(entity, rule) {
+  const text = `${entity.id} ${entity.name}`.toLowerCase();
+  const tokens = text.split(/[^a-zäöüß0-9]+/);
+  return rule.not.some(word => word.length <= 3 ? tokens.includes(word) : text.includes(word));
+}
+
+function sensorItems(key, entities) {
+  const rule = SENSORS[key];
+  const ranked = entities.filter(e => matches(e, rule.kind))
+    .map(e => ({ e, points: score(e, rule) }))
+    .sort((a, b) => b.points - a.points || a.e.name.localeCompare(b.e.name, 'de'));
+  let favorites = 0;
+  return ranked.map(({ e, points }) => {
+    // Was ein Ausschlusswort trifft (z. B. der Heimspeicher beim Auto), wird nie vorgeschlagen.
+    const favorite = points >= 3 && favorites < 3 && !excluded(e, rule);
+    if (favorite) favorites++;
+    const state = ['unavailable', 'unknown', ''].includes(e.state) ? 'nicht verfügbar' : `${e.state} ${e.unit}`;
+    return { value: e.id, label: e.name, sub: `${e.id} · ${state}`, group: favorite ? '★ Vorschlag' : 'Weitere passende Sensoren' };
+  });
+}
+
+const read = key => key.split('.').reduce((o, k) => o?.[k], settings);
+function patch(key, value) {
+  const parts = key.split('.');
+  let target = settings;
+  parts.slice(0, -1).forEach(k => target = target[k]);
+  target[parts.at(-1)] = value;
+  const body = {};
+  let node = body;
+  parts.slice(0, -1).forEach(k => node = node[k] = {});
+  node[parts.at(-1)] = value;
+  save(body);
+}
+
+// Nacheinander speichern, damit sich schnelle Eingaben nicht überholen.
+let queue = Promise.resolve(), pending = 0;
+function save(body) {
+  pending++;
+  setStatus('Speichert …');
+  queue = queue.then(async () => {
+    try {
+      const response = await fetch('api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+      if (!response.ok) throw new Error();
+      missing = (await response.json()).missing;
+      if (--pending === 0) { setStatus('✓ Gespeichert', 'ok'); updateBanner(); }
+    } catch {
+      pending--;
+      setStatus('× Speichern fehlgeschlagen', 'fail');
+    }
+  });
+}
+
+function setStatus(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
+
+function updateBanner() {
+  $('banner').hidden = missing.length === 0;
+  $('banner').className = 'banner';
+  $('banner-title').textContent = 'Schließe jetzt die Konfiguration ab';
+  $('banner-text').textContent = 'Es fehlt: ' + missing.join(', ');
+  $('compute').disabled = missing.length > 0;
+}
+
+function visibility() {
+  all('[data-device]').forEach(b => b.setAttribute('aria-pressed', settings.devices[b.dataset.device]));
+  all('[data-panel]').forEach(p => p.hidden = !settings.devices[p.dataset.panel]);
+  all('[data-tariff]').forEach(p => p.hidden = p.dataset.tariff !== settings.tariff.type);
+  $('m3').hidden = !settings.tariff.modul3;
+  $('feed-ct').hidden = settings.feed_in.type !== 'fixed';
+  $('invert-row').hidden = !!settings.entities.grid_export;
+}
+
+function renderWindows(box) {
+  const key = box.dataset.windows;
+  box.textContent = '';
+  const rows = read(key);
+  const store = () => patch(key, rows);
+  rows.forEach((row, index) => {
+    const line = document.createElement('div');
+    line.className = 'window';
+    line.innerHTML = `<input type="time" step="900" aria-label="von"><span>bis</span><input type="time" step="900" aria-label="bis">
+      <select aria-label="Wochentage"><option value="all">täglich</option><option value="week">Mo–Fr</option><option value="weekend">Sa–So</option></select>
+      <button type="button" class="secondary" aria-label="Zeitfenster entfernen">×</button>`;
+    const [from, to] = line.querySelectorAll('input');
+    const days = line.querySelector('select');
+    from.value = row.from; to.value = row.to; days.value = row.days;
+    from.onchange = () => { row.from = from.value; store(); };
+    to.onchange = () => { row.to = to.value; store(); };
+    days.onchange = () => { row.days = days.value; store(); };
+    line.querySelector('button').onclick = () => { rows.splice(index, 1); store(); renderWindows(box); };
+    box.append(line);
+  });
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'secondary'; add.textContent = '+ Zeitfenster';
+  add.onclick = () => {
+    rows.push(key.includes('nt_') ? { from: '00:00', to: '06:00', days: 'all' } : { from: '17:00', to: '20:00', days: 'all' });
+    store(); renderWindows(box);
   };
-  const response = await fetch('api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
-  $('status').textContent = response.ok ? '✓ Gespeichert.' : '× Speichern fehlgeschlagen.';
-  $('status').className = response.ok ? 'ok' : 'fail';
+  box.append(add);
+}
+
+function bind() {
+  all('[data-key]').forEach(field => {
+    const key = field.dataset.key, current = read(key);
+    if (field.type === 'checkbox') {
+      field.checked = !!current;
+      field.onchange = () => { patch(key, field.checked); visibility(); };
+    } else if (field.type === 'number') {
+      field.value = current ?? '';
+      let timer;
+      const store = () => {
+        clearTimeout(timer); timer = null;
+        patch(key, field.value === '' ? null : Number(field.value));
+      };
+      field.oninput = () => { clearTimeout(timer); timer = setTimeout(store, 500); };
+      field.onchange = () => { if (timer) store(); };
+    } else {
+      field.value = current;
+      field.onchange = () => { patch(key, field.value); visibility(); };
+    }
+  });
+  all('[data-device]').forEach(button => button.onclick = () => {
+    const name = button.dataset.device;
+    patch(`devices.${name}`, !settings.devices[name]);
+    visibility();
+  });
+  all('#quarters input').forEach(box => {
+    box.checked = settings.tariff.m3.quarters.includes(Number(box.value));
+    box.onchange = () => patch('tariff.m3.quarters', all('#quarters input:checked').map(b => Number(b.value)));
+  });
+  all('[data-windows]').forEach(renderWindows);
+}
+
+async function init() {
+  const response = await fetch('api/settings').then(r => r.json());
+  settings = response.settings;
+  missing = response.missing;
+  $('iid').textContent = settings.installation_id;
+
+  combos.hems = Combo($('hems'), { placeholder: 'HEMS suchen …', onChange: v => patch('hems', v) });
+  combos.hems.set(settings.hems);
+  all('[data-sensor]').forEach(root => {
+    const key = root.dataset.sensor;
+    combos[key] = Combo(root, { placeholder: 'Sensor suchen …', onChange: v => { patch(`entities.${key}`, v); visibility(); } });
+    combos[key].set(settings.entities[key]);
+  });
+  bind();
+  visibility();
+  $('compute').disabled = missing.length > 0;
+
+  fetch('api/hems').then(r => r.json()).then(data => combos.hems.setItems([
+    ...data.top.map(h => ({ value: h.name, label: h.name, sub: h.producer, group: 'Häufig' })),
+    ...data.systems.map(h => ({ value: h.name, label: h.name, sub: h.producer, group: 'Alle Systeme' }))
+  ]));
+  try {
+    const reply = await fetch('api/entities');
+    const entities = await reply.json();
+    if (!reply.ok) throw new Error(entities.error);
+    Object.keys(SENSORS).forEach(key => combos[key].setItems(sensorItems(key, entities)));
+  } catch (error) {
+    $('load-error').textContent = '× Die Sensoren konnten nicht geladen werden. ' + (error.message || '');
+    $('load-error').hidden = false;
+  }
+}
+
+$('compute').onclick = async () => {
+  $('compute').disabled = true;
+  document.activeElement?.blur();
+  await new Promise(r => setTimeout(r, 50));
+  await queue;
+  setStatus('Berechnet die letzten Tage, das kann eine Minute dauern …');
+  try {
+    const response = await fetch('api/compute', { method: 'POST' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    location.href = './';
+  } catch (error) {
+    setStatus('× ' + (error.message || 'Berechnung fehlgeschlagen'), 'fail');
+    $('compute').disabled = false;
+  }
 };
 init();
 </script>

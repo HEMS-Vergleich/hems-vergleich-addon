@@ -1,0 +1,348 @@
+{
+ "source": "https://hems-finder.org/datenbank",
+ "stand": "2026-12-05",
+ "top": [
+  {
+   "name": "EVCC",
+   "producer": "evcc.io"
+  },
+  {
+   "name": "Eigenbau / DIY",
+   "producer": ""
+  }
+ ],
+ "systems": [
+  {
+   "name": "AMPERIX Energiemanagement-System Home 4",
+   "producer": "Wendeware AG"
+  },
+  {
+   "name": "ASKO Set",
+   "producer": "ASKOMA"
+  },
+  {
+   "name": "beegy HEMS",
+   "producer": "beegy GmbH"
+  },
+  {
+   "name": "Bosch Energiemanager",
+   "producer": "Bosch Home Comfort Group"
+  },
+  {
+   "name": "CB Energy",
+   "producer": "chargebyte"
+  },
+  {
+   "name": "clever-PV",
+   "producer": "Clever-PV"
+  },
+  {
+   "name": "CUBOS.Energy",
+   "producer": "CUBOS"
+  },
+  {
+   "name": "e-pot",
+   "producer": "kamaste.it GmbH"
+  },
+  {
+   "name": "E.ON Home Energiemanager",
+   "producer": "E.ON"
+  },
+  {
+   "name": "EcoFlow Oasis",
+   "producer": "EcoFlow Inc."
+  },
+  {
+   "name": "EcoPhi EMS",
+   "producer": "EcoPhi Renewables Engineering GmbH"
+  },
+  {
+   "name": "eHive One",
+   "producer": "Loher ECS"
+  },
+  {
+   "name": "Emulate HEMS",
+   "producer": "Emulate Energy AB"
+  },
+  {
+   "name": "Enbas",
+   "producer": "energielenker solutions GmbH"
+  },
+  {
+   "name": "EnBW Mavi",
+   "producer": "EnBW Energie Baden-Württemberg AG"
+  },
+  {
+   "name": "enercity PULS",
+   "producer": "enercity"
+  },
+  {
+   "name": "Energiemanager",
+   "producer": "myGEKKO"
+  },
+  {
+   "name": "Energy Manager EM410",
+   "producer": "TQ-Systems GmbH"
+  },
+  {
+   "name": "eni.control",
+   "producer": "enisyst GmbH"
+  },
+  {
+   "name": "enjoyelec HEMS",
+   "producer": "enjoyelec B.V."
+  },
+  {
+   "name": "Enpal.One",
+   "producer": "Enpal"
+  },
+  {
+   "name": "enyo",
+   "producer": "enyo GmbH"
+  },
+  {
+   "name": "EV.cockpit",
+   "producer": "Energieversum"
+  },
+  {
+   "name": "FEMS",
+   "producer": "FENECON"
+  },
+  {
+   "name": "Flex Energie EMS",
+   "producer": "Solaraero GmbH Gruppe"
+  },
+  {
+   "name": "flow",
+   "producer": "Hager"
+  },
+  {
+   "name": "Fronius",
+   "producer": "Fronius International GmbH"
+  },
+  {
+   "name": "GT-SmartEnergy",
+   "producer": "Stadtwerke Gütersloh"
+  },
+  {
+   "name": "HEMS PRO",
+   "producer": "Awatt Electronic"
+  },
+  {
+   "name": "HEMSlogic",
+   "producer": "Schneider Electric"
+  },
+  {
+   "name": "Hsen®Boxx",
+   "producer": "Hosenso GmbH & Co. KG"
+  },
+  {
+   "name": "Infinity",
+   "producer": "Smappee NV"
+  },
+  {
+   "name": "initEnergy EMS",
+   "producer": "initEnergy"
+  },
+  {
+   "name": "Integriertes Energiemanagement des E3/DC-Hauskraftwerks",
+   "producer": "E3/DC Group"
+  },
+  {
+   "name": "IQ Energy Management",
+   "producer": "Enphase Energy"
+  },
+  {
+   "name": "Kiwigrid",
+   "producer": "Kiwigrid GmbH"
+  },
+  {
+   "name": "KOSTAL PLENTICORE G3 und KOSTAL Energy Meter",
+   "producer": "KOSTAL Solar Electric GmbH"
+  },
+  {
+   "name": "KOSTAL PLENTICORE G3 und KOSTAL Smart Energy Meter",
+   "producer": "KOSTAL Solar Electric GmbH"
+  },
+  {
+   "name": "LADEgenius",
+   "producer": "LADE GmbH"
+  },
+  {
+   "name": "Leaflet HEMS",
+   "producer": "Consolinno Energy GmbH"
+  },
+  {
+   "name": "M-TEC E-Smart",
+   "producer": "M-TEC Energy Systems GmbH"
+  },
+  {
+   "name": "MarkeDroid",
+   "producer": "MarkeDroid"
+  },
+  {
+   "name": "Miniserver",
+   "producer": "Loxone"
+  },
+  {
+   "name": "MyEnergyMaster",
+   "producer": "Buderus"
+  },
+  {
+   "name": "neoom Ai",
+   "producer": "neoom International GmbH"
+  },
+  {
+   "name": "NEW eManager",
+   "producer": "NEW AG"
+  },
+  {
+   "name": "openWB (software2)",
+   "producer": "openWB GmbH & Co. KG"
+  },
+  {
+   "name": "peter Pro",
+   "producer": "PTR Energie GmbH"
+  },
+  {
+   "name": "PL",
+   "producer": "PLEXLOG GmbH"
+  },
+  {
+   "name": "Podero",
+   "producer": "Podero"
+  },
+  {
+   "name": "Powernaut Energy Operations Workspace",
+   "producer": "Powernaut BV"
+  },
+  {
+   "name": "RAZO Energy",
+   "producer": "RAZO Energy"
+  },
+  {
+   "name": "Reduxi",
+   "producer": "Reduxi FlexCo"
+  },
+  {
+   "name": "SENEC.PowerPilot",
+   "producer": "SENEC GmbH"
+  },
+  {
+   "name": "shyft-power.com",
+   "producer": "SHYFT"
+  },
+  {
+   "name": "SMA Data Manager M",
+   "producer": "SMA Solar Technology AG"
+  },
+  {
+   "name": "SMA Home Storage Solution",
+   "producer": "SMA Solar Technology AG"
+  },
+  {
+   "name": "Smart Assistant SA4H-A02",
+   "producer": "Huawei Technologies Deutschland GmbH"
+  },
+  {
+   "name": "SMART CONNECT KNX e-charge II",
+   "producer": "ise GmbH"
+  },
+  {
+   "name": "Smart EMS EX.1",
+   "producer": "ABB AG"
+  },
+  {
+   "name": "Smart Energy System",
+   "producer": "sonnen GmbH"
+  },
+  {
+   "name": "Smart1 EMS-Systeme",
+   "producer": "Smart1 Solutions"
+  },
+  {
+   "name": "SmartDog",
+   "producer": "ecodata solutions GmbH"
+  },
+  {
+   "name": "SMARTFOX Energiemanagement",
+   "producer": "Dafi GmbH"
+  },
+  {
+   "name": "SmartgridOne",
+   "producer": "Eniris"
+  },
+  {
+   "name": "Smartmaster",
+   "producer": "Nexxtlab S.A."
+  },
+  {
+   "name": "SmartRobo",
+   "producer": "SpotmyEnergy"
+  },
+  {
+   "name": "Solar Manager",
+   "producer": "Solar Manager AG"
+  },
+  {
+   "name": "Solarwatt Manager",
+   "producer": "Solarwatt GmbH"
+  },
+  {
+   "name": "Soluxion Hems Plus",
+   "producer": "SOLUXION"
+  },
+  {
+   "name": "storm.house EMS",
+   "producer": "storm.house"
+  },
+  {
+   "name": "Sunny Home Manager 2.0",
+   "producer": "SMA Solar Technology AG"
+  },
+  {
+   "name": "Symcon",
+   "producer": "Symcon"
+  },
+  {
+   "name": "TEKKO Energiemanager",
+   "producer": "TEKKO Gebäudeautomation GmbH"
+  },
+  {
+   "name": "thermondo smart",
+   "producer": "thermondo GmbH"
+  },
+  {
+   "name": "Viessmann Energy Management",
+   "producer": "Viessmann Holding International GmbH"
+  },
+  {
+   "name": "VOLTRADER",
+   "producer": "Jostec Systems GmbH"
+  },
+  {
+   "name": "WARP Energy Manager 2.0",
+   "producer": "Tinkerforge GmbH"
+  },
+  {
+   "name": "wibutler pro",
+   "producer": "DBT GmbH & Co. KG"
+  },
+  {
+   "name": "XENON",
+   "producer": "gridX GmbH"
+  },
+  {
+   "name": "Yello Hub",
+   "producer": "Yello Strom GmbH"
+  },
+  {
+   "name": "Zerofy",
+   "producer": "Zerofy OÜ"
+  },
+  {
+   "name": "ZF-Automations",
+   "producer": "Zählerfreunde"
+  }
+ ]
+}

@@ -1,95 +1,235 @@
 {% extends "base.html" %}
 {% block content %}
+<style>
+  .daynav { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; margin-bottom:var(--space-4); }
+  .daynav input { width:auto; }
+  .daynav button { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
+  .daynav button:disabled { opacity:.4; cursor:default; }
+  .hero { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:var(--space-6) var(--space-12); text-align:center; padding:var(--space-8) var(--space-4); }
+  .hero .big { font:700 clamp(64px, 16vw, 112px)/1 var(--font-display); }
+  .hero .caption { font-weight:600; margin-top:var(--space-2); }
+  .hero .week { font:700 32px/40px var(--font-display); }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; touch-action:pan-y; }
+  .chart text { fill:var(--text-muted); font:400 11px var(--font-mono); }
+  .chart .grid { stroke:var(--border); stroke-width:1; }
+  .chart .zero { stroke:var(--border-strong); stroke-width:1; }
+  .tip { position:absolute; top:0; pointer-events:none; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-md); padding:var(--space-2) var(--space-3); font:400 12px/18px var(--font-mono); white-space:nowrap; }
+  .legend i.line { height:0; width:20px; border-top:3px solid var(--chart-netz); border-radius:0; }
+  .legend i.line.opt { border-top:3px dashed var(--chart-pv); }
+  details summary { cursor:pointer; font-weight:600; }
+</style>
+
 <h1>Dashboard</h1>
-<div class="toolbar" id="range">
-  <button data-days="7" class="on">7 Tage</button>
-  <button data-days="30">30 Tage</button>
-  <button data-days="90">90 Tage</button>
+<div class="daynav">
+  <button type="button" id="prev" aria-label="Vorheriger Tag">‹</button>
+  <input type="date" id="date" aria-label="Tag">
+  <button type="button" id="next" aria-label="Nächster Tag">›</button>
+  <button type="button" id="today">Heute</button>
+  <span class="hint" id="state" role="status"></span>
 </div>
-<div id="empty" class="alert info" hidden>
-  Noch nichts zugeordnet. Wähle auf der Seite <a href="config">Konfiguration</a> mindestens Netzbezug und Netzeinspeisung.
-</div>
-<div id="error" class="alert danger" role="alert" hidden></div>
+<div id="note" class="alert info" hidden></div>
+
 <div id="content" hidden>
-  <div class="cards">
-    <div class="card"><div class="label">Netzbezug</div><div class="value" id="t-import"></div></div>
-    <div class="card"><div class="label">Einspeisung</div><div class="value" id="t-export"></div></div>
-    <div class="card" id="c-pv"><div class="label">PV-Erzeugung</div><div class="value" id="t-pv"></div></div>
-    <div class="card"><div class="label">Stromkosten, netto</div><div class="value" id="t-cost"></div></div>
+  <div class="panel hero">
+    <div>
+      <div class="big" id="eff">–</div>
+      <div class="caption">Effizienz deines HEMS</div>
+      <div class="hint" id="eff-note"></div>
+    </div>
+    <div id="week-box">
+      <div class="week" id="week">–</div>
+      <div class="hint" id="week-note"></div>
+    </div>
   </div>
-  <div class="cards">
-    <div class="card pending"><div class="label">Baseline ohne Optimierung</div><div class="value">folgt mit dem Optimierer</div></div>
-    <div class="card pending"><div class="label">Optimum, realisierte gegen mögliche Einsparung</div><div class="value">folgt mit dem Optimierer</div></div>
-  </div>
+
   <div class="panel">
-    <h2>Netzbezug und Einspeisung je Tag in kWh</h2>
-    <div class="legend"><span><i style="background:var(--chart-netz)"></i>Netzbezug</span><span><i style="background:var(--chart-pv)"></i>Einspeisung</span></div>
-    <svg id="chart" viewBox="0 0 900 220" width="100%" role="img" aria-label="Netzbezug und Einspeisung je Tag"></svg>
+    <h2>Netzbezug und Einspeisung</h2>
+    <div class="legend">
+      <span><i class="line"></i>Gemessen</span>
+      <span><i class="line opt"></i>Hüllkurve (optimal)</span>
+      <span class="hint">über 0: Bezug · unter 0: Einspeisung</span>
+    </div>
+    <div class="chart" id="chart-power"></div>
+    <h2 style="margin-top:var(--space-4)">Strompreis</h2>
+    <div class="chart" id="chart-price"></div>
   </div>
+
+  <div class="cards" id="cards"></div>
+
   <div class="panel">
-    <div class="scroll"><table>
-      <thead><tr><th>Tag</th><th>Bezug kWh</th><th>Einspeisung kWh</th><th>PV kWh</th><th>Preis €/kWh</th><th>Kosten €</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table></div>
-    <p class="notice" id="note"></p>
+    <details>
+      <summary>Stundenwerte und optimaler Fahrplan</summary>
+      <div class="scroll"><table id="table"></table></div>
+    </details>
   </div>
+  <p class="hint" id="assumptions"></p>
 </div>
+
+<p class="notice">Börsenpreise: Energy-Charts.info (Fraunhofer ISE), Daten von Bundesnetzagentur | SMARD.de, CC BY 4.0. Wetter: Open-Meteo.com.</p>
+
 <script>
-const fmt = (n, d = 1) => n == null ? '–' : n.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
-let days = 7;
+const $ = id => document.getElementById(id);
+const de = (v, digits = 1) => v == null ? '–' : v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+let current = '', latest = '', request = 0, data = null;
 
-function chart(rows) {
-  const svg = document.getElementById('chart');
-  const w = 900, h = 220, left = 40, bottom = 24, top = 8;
-  const max = Math.max(1, ...rows.map(r => Math.max(r.import_kwh, r.export_kwh)));
-  const slot = (w - left) / rows.length;
-  const bar = Math.max(1.5, Math.min(18, slot / 2 - 2));
-  const y = v => h - bottom - (v / max) * (h - bottom - top);
-  let out = `<line x1="${left}" y1="${h - bottom}" x2="${w}" y2="${h - bottom}" stroke="currentColor" opacity=".3"/>`;
-  out += `<text x="0" y="${top + 10}" font-size="11" fill="currentColor" opacity=".6">${fmt(max, 0)}</text>`;
-  // Balken mit gerundetem Datenende, Wert als Tooltip
-  const column = (x, value, color, name, day) => {
-    const height = h - bottom - y(value), radius = Math.min(4, bar / 2, height);
-    return `<path d="M${x} ${h - bottom}v${radius - height}q0 ${-radius} ${radius} ${-radius}h${bar - 2 * radius}q${radius} 0 ${radius} ${radius}v${height - radius}z" fill="${color}"><title>${day} ${name}: ${fmt(value, 2)} kWh</title></path>`;
+function shift(day, offset) {
+  const d = new Date(day + 'T12:00:00');
+  d.setDate(d.getDate() + offset);
+  return iso(d);
+}
+
+async function load(day) {
+  const mine = ++request;
+  $('state').textContent = 'Lädt …';
+  try {
+    const reply = await fetch('api/day' + (day ? `?date=${day}` : ''));
+    const body = await reply.json();
+    if (mine !== request) return;
+    if (!reply.ok) throw new Error(body.error);
+    current = body.date;
+    if (!day) latest = body.date;
+    $('date').value = current;
+    $('date').max = latest;
+    $('next').disabled = current >= latest;
+    $('state').textContent = '';
+    data = body.data;
+    $('note').textContent = body.note || (data ? '' : 'Für diesen Tag gibt es noch keine Auswertung.');
+    $('note').hidden = !$('note').textContent;
+    $('content').hidden = !data;
+    if (data) render(body.week);
+  } catch (error) {
+    if (mine !== request) return;
+    $('state').textContent = '';
+    $('note').textContent = error.message || 'Laden fehlgeschlagen.';
+    $('note').hidden = false;
+    $('content').hidden = true;
+  }
+}
+
+function render(week) {
+  const k = data.kpi;
+  const until = new Date((data.series.time[0] + data.measured_slots * 900) * 1000)
+    .toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: data.time_zone });
+  $('eff').textContent = data.efficiency == null ? '–' : `${de(data.efficiency, 0)} %`;
+  let note = data.complete ? 'Dieser Tag, 100 % = optimaler Fahrplan, 0 % = ohne Optimierung' : `Vorläufig, Stand ${until} Uhr`;
+  if (data.efficiency == null) note = 'An diesem Tag gab es bisher kaum etwas zu optimieren (unter 5 ct Unterschied).';
+  else if (data.efficiency > 100) note += '. Über 100 %: Messwerte oder Annahmen passen nicht ganz zusammen.';
+  else if (data.efficiency < 0) note += '. Unter 0 %: teurer als ohne Optimierung.';
+  $('eff-note').textContent = note;
+  $('week-box').hidden = week.efficiency == null;
+  if (week.efficiency != null) {
+    $('week').textContent = `${de(week.efficiency, 0)} %`;
+    $('week-note').textContent = `über ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich`;
+  }
+
+  const card = (label, value, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${sub || ''}</div></div>`;
+  $('cards').innerHTML = [
+    card('Stromkosten', `${de(k.cost_actual, 2)} €`, 'gemessen, Bezug minus Einspeiseerlös'),
+    card('Optimal möglich', `${de(k.cost_optimum, 2)} €`, `Abstand ${de(k.cost_actual - k.cost_optimum, 2)} €`),
+    card('Ohne Optimierung', `${de(k.cost_reference, 2)} €`, `gespart: ${de(k.cost_reference - k.cost_actual, 2)} €`),
+    card('Verbrauch', `${de(k.consumption_kwh)} kWh`, [k.hp_kwh != null ? `Wärmepumpe ${de(k.hp_kwh)}` : '', k.ev_home_kwh != null ? `Auto zuhause ${de(k.ev_home_kwh)}` : '', k.ev_external_kwh ? `extern geladen ${de(k.ev_external_kwh)}` : ''].filter(Boolean).join(' · ')),
+    card('Netzbezug', `${de(k.import_kwh)} kWh`, `optimal: ${de(k.import_optimum_kwh)} kWh`),
+    card('Einspeisung', `${de(k.export_kwh)} kWh`, `optimal: ${de(k.export_optimum_kwh)} kWh`),
+    k.pv_kwh != null ? card('PV-Erzeugung', `${de(k.pv_kwh)} kWh`) : ''
+  ].join('');
+
+  charts();
+  table();
+  const m = data.hp_model;
+  $('assumptions').textContent = m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). ${m.measured ? 'Verschoben wird die gemessene Wärmemenge.' : 'Tagesbedarf aus dem Modell.'}` : '';
+}
+
+function niceStep(range) {
+  const raw = range / 4, power = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map(f => f * power).find(s => s >= raw);
+}
+
+function chart(box, lines, unit, height, digits) {
+  const s = data.series, n = s.time.length;
+  const width = Math.max(300, box.clientWidth);
+  const left = 44, right = 8, top = 16, bottom = 22;
+  const values = lines.flatMap(l => l.values).filter(v => v != null);
+  let lo = Math.min(0, ...values), hi = Math.max(0, ...values);
+  if (hi - lo < 0.1) hi = lo + 1;
+  const step = niceStep(hi - lo);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const x = i => left + (width - left - right) * i / n;
+  const y = v => top + (height - top - bottom) * (hi - v) / (hi - lo);
+  const clock = i => new Date(s.time[i] * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: data.time_zone });
+  let svg = '';
+  if (data.measured_slots < n) {
+    svg += `<rect x="${x(data.measured_slots)}" y="${top}" width="${x(n) - x(data.measured_slots)}" height="${height - top - bottom}" fill="var(--surface-sunken)"/>`;
+    if (n - data.measured_slots > 12) svg += `<text x="${x(data.measured_slots) + 4}" y="${top + 12}">Prognose</text>`;
+  }
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    svg += `<line class="${Math.abs(v) < step / 2 ? 'zero' : 'grid'}" x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}"/><text x="${left - 6}" y="${y(v) + 4}" text-anchor="end">${de(v, step < 1 ? 1 : 0)}</text>`;
+  }
+  svg += `<text x="2" y="10">${unit}</text>`;
+  const every = width < 500 ? 24 : 12;
+  for (let i = 0; i < n; i += every) svg += `<text x="${x(i)}" y="${height - 6}" text-anchor="middle">${clock(i)}</text>`;
+  for (const line of lines) {
+    let path = '', open = false;
+    line.values.forEach((v, i) => {
+      if (v == null) { open = false; return; }
+      path += `${open ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}H${x(i + 1).toFixed(1)}`;
+      open = true;
+    });
+    svg += `<path d="${path}" fill="none" stroke="${line.color}" stroke-width="2" ${line.dash ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`;
+  }
+  svg += `<line class="zero cross" y1="${top}" y2="${height - bottom}" visibility="hidden"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${lines.map(l => l.name).join(' und ')} über 24 Stunden">${svg}</svg><div class="tip" hidden></div>`;
+  const el = box.querySelector('svg'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross');
+  const hide = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); };
+  el.onpointerleave = hide;
+  el.onpointermove = el.onpointerdown = event => {
+    const rect = el.getBoundingClientRect();
+    const px = (event.clientX - rect.left) * width / rect.width;
+    const i = Math.floor((px - left) / (width - left - right) * n);
+    if (i < 0 || i >= n) return hide();
+    cross.setAttribute('x1', x(i + .5)); cross.setAttribute('x2', x(i + .5)); cross.setAttribute('visibility', 'visible');
+    tip.innerHTML = `${clock(i)} Uhr<br>` + lines.map(l => `${l.name}: ${de(l.values[i], digits)} ${unit}`).join('<br>');
+    tip.hidden = false;
+    tip.style.left = `${Math.min(Math.max(0, x(i) + 10), width - tip.offsetWidth)}px`;
   };
-  rows.forEach((r, i) => {
-    const x = left + i * slot + slot / 2;
-    out += column(x - bar - 1, r.import_kwh, 'var(--chart-netz)', 'Netzbezug', r.day);
-    out += column(x + 1, r.export_kwh, 'var(--chart-pv)', 'Einspeisung', r.day);
-    if (rows.length <= 14 || i % Math.ceil(rows.length / 10) === 0) {
-      out += `<text x="${x}" y="${h - 8}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".6">${r.day.slice(5)}</text>`;
-    }
+}
+
+function charts() {
+  if (!data) return;
+  const s = data.series;
+  chart($('chart-power'), [
+    { name: 'Gemessen', values: s.actual, color: 'var(--chart-netz)' },
+    { name: 'Optimal', values: s.optimum, color: 'var(--chart-pv)', dash: true }
+  ], 'kW', 260, 2);
+  chart($('chart-price'), [{ name: 'Preis', values: s.price.map(v => v == null ? null : v * 100), color: 'var(--text-muted)' }], 'ct/kWh', 140, 1);
+}
+
+function table() {
+  const s = data.series;
+  const columns = [['Gemessen kW', s.actual], ['Optimal kW', s.optimum], ['Preis ct', s.price.map(v => v * 100)],
+    ['Speicher kW', s.opt_battery], ['Auto kW', s.opt_ev], ['Wärmepumpe kW', s.opt_hp]].filter(c => c[1]);
+  const hours = new Map();
+  s.time.forEach((ts, i) => {
+    const label = new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', timeZone: data.time_zone });
+    if (!hours.has(label)) hours.set(label, []);
+    hours.get(label).push(i);
   });
-  svg.innerHTML = out;
+  const mean = (values, index) => {
+    const known = index.map(i => values[i]).filter(v => v != null);
+    return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+  };
+  $('table').innerHTML = `<thead><tr><th>Stunde</th>${columns.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>` +
+    [...hours].map(([label, index]) => `<tr><td>${label}</td>${columns.map(c => `<td>${de(mean(c[1], index), 2)}</td>`).join('')}</tr>`).join('') +
+    '</tbody>';
 }
 
-async function load() {
-  const empty = document.getElementById('empty'), content = document.getElementById('content'), error = document.getElementById('error');
-  empty.hidden = content.hidden = error.hidden = true;
-  const response = await fetch('api/summary?days=' + days);
-  const data = await response.json();
-  if (data.error) { error.textContent = data.error; error.hidden = false; return; }
-  if (!data.configured) { empty.hidden = false; return; }
-  content.hidden = false;
-  document.getElementById('t-import').textContent = fmt(data.totals.import_kwh) + ' kWh';
-  document.getElementById('t-export').textContent = fmt(data.totals.export_kwh) + ' kWh';
-  document.getElementById('t-cost').textContent = fmt(data.totals.cost_eur, 2) + ' €';
-  document.getElementById('c-pv').hidden = data.totals.pv_kwh == null;
-  if (data.totals.pv_kwh != null) document.getElementById('t-pv').textContent = fmt(data.totals.pv_kwh) + ' kWh';
-  document.getElementById('rows').innerHTML = data.rows.slice().reverse().map(r =>
-    `<tr><td>${r.day}</td><td>${fmt(r.import_kwh, 2)}</td><td>${fmt(r.export_kwh, 2)}</td><td>${fmt(r.pv_kwh, 2)}</td><td>${fmt(r.price_eur_kwh, 3)}</td><td>${fmt(r.cost_eur, 2)}</td></tr>`).join('');
-  document.getElementById('note').textContent = data.tariff_type === 'dynamic'
-    ? 'Kosten: Netzbezug mal Tagesmittel des Preissensors, abzüglich Einspeisevergütung. Das ist eine Näherung.'
-    : 'Kosten: Netzbezug mal Festpreis, abzüglich Einspeisevergütung.';
-  chart(data.rows);
-}
-
-document.querySelectorAll('#range button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('#range button').forEach(x => x.classList.remove('on'));
-  b.classList.add('on');
-  days = +b.dataset.days;
-  load();
-});
-load();
+$('prev').onclick = () => load(shift(current, -1));
+$('next').onclick = () => load(shift(current, 1));
+$('today').onclick = () => load('');
+$('date').onchange = () => $('date').value && load($('date').value);
+let resize;
+window.addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(charts, 150); });
+load('');
 </script>
 {% endblock %}

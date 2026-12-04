@@ -1,0 +1,425 @@
+"""Berechnung eines Tages: Messwerte holen, Referenz und Optimum rechnen, Ergebnis speichern.
+
+Ergebnisse liegen unter /data/days und bleiben erhalten, auch wenn Home Assistant die
+Messwerte schon gelöscht hat (Standard: nach 10 Tagen).
+"""
+import hashlib
+import json
+import os
+import threading
+import time
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import ha
+import heatpump
+import measurements as m
+import optimizer
+import settings as config
+import sources
+import tariff
+
+DATA_DIR = os.environ.get("DATA_DIR", "/data")
+DAYS_DIR = os.path.join(DATA_DIR, "days")
+STEP = 900
+DT = STEP / 3600
+MIN_COVERAGE = 0.8
+REFRESH_TODAY = 15 * 60
+RULES_VERSION = 2
+LOCK = threading.Lock()
+
+
+class NoData(Exception):
+    pass
+
+
+def now_ts():
+    return float(os.environ.get("FAKE_NOW") or time.time())
+
+
+def fingerprint(settings):
+    relevant = {k: v for k, v in settings.items() if k not in ("installation_id", "hems")}
+    return hashlib.sha1(json.dumps([RULES_VERSION, relevant], sort_keys=True).encode()).hexdigest()[:12]
+
+
+def path(day):
+    return os.path.join(DAYS_DIR, f"{day.isoformat()}.json")
+
+
+def read(day):
+    try:
+        with open(path(day), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def stored_days():
+    try:
+        return sorted(name[:-5] for name in os.listdir(DAYS_DIR) if name.endswith(".json"))
+    except OSError:
+        return []
+
+
+def local_midnight(day, zone):
+    return datetime(day.year, day.month, day.day, tzinfo=zone).timestamp()
+
+
+def today(zone):
+    return datetime.fromtimestamp(now_ts(), zone).date()
+
+
+def power_factor(entity_id):
+    unit = (ha.unit_of(entity_id) or "").strip()
+    factors = {"W": 0.001, "kW": 1.0, "MW": 1000.0}
+    if unit not in factors:
+        raise NoData(f"{entity_id} hat die Einheit „{unit}“. Erwartet wird W oder kW.")
+    return factors[unit]
+
+
+def average_profile(day, field, zone):
+    """Mittlerer Verlauf der letzten sieben gespeicherten Tage je Uhrzeit."""
+    sums = {}
+    for offset in range(1, 8):
+        data = read(day - timedelta(days=offset))
+        if not data or field not in data.get("series", {}):
+            continue
+        for ts, value in zip(data["series"]["time"], data["series"][field]):
+            if value is None:
+                continue
+            clock = datetime.fromtimestamp(ts, zone).strftime("%H:%M")
+            total = sums.setdefault(clock, [0.0, 0])
+            total[0] += value
+            total[1] += 1
+    return {clock: total / count for clock, (total, count) in sums.items()}
+
+
+def pv_forecast_factor(day, measured_pv, measured_gti):
+    """kW je W/m² Einstrahlung, aus den letzten Tagen gelernt."""
+    power, light = 0.0, 0.0
+    for value, gti in zip(measured_pv, measured_gti):
+        if value is not None and gti is not None:
+            power += value
+            light += gti
+    for offset in range(1, 8):
+        data = read(day - timedelta(days=offset))
+        if not data or "gti" not in data.get("series", {}):
+            continue
+        for value, gti in zip(data["series"]["pv"], data["series"]["gti"]):
+            if value is not None and gti is not None:
+                power += value
+                light += gti
+    return power / light if light > 0 else 0.0
+
+
+def compute(day, settings=None):
+    settings = settings or config.load()
+    gaps = config.missing(settings)
+    if gaps:
+        raise NoData("Konfiguration unvollständig: " + ", ".join(gaps))
+    info = ha.config()
+    zone = ZoneInfo(info["time_zone"])
+    start = local_midnight(day, zone)
+    end = local_midnight(day + timedelta(days=1), zone)
+    now = now_ts()
+    if start >= now:
+        raise NoData("Dieser Tag liegt in der Zukunft.")
+    edges = [start + i * STEP for i in range(int(round((end - start) / STEP)) + 1)]
+    n = len(edges) - 1
+    complete = end <= now
+    done = n if complete else int((now - start) // STEP)   # abgeschlossene Zeitschritte
+    if done < 1:
+        raise NoData("Für heute liegen noch keine Messwerte vor.")
+    devices, ids = settings["devices"], settings["entities"]
+
+    wanted = [ids["grid_import"], ids["grid_export"]]
+    if devices["pv"]:
+        wanted.append(ids["pv_power"])
+    if devices["battery"]:
+        wanted.append(ids["battery_soc"])
+    if devices["ev"]:
+        wanted.append(ids["ev_soc"])
+    if devices["hp"]:
+        wanted.append(ids["hp_power"])
+    wanted = sorted({w for w in wanted if w})
+    history = ha.history(
+        wanted,
+        datetime.fromtimestamp(start - 24 * 3600, zone),
+        datetime.fromtimestamp(min(end, now), zone),
+    )
+    measured = edges[: done + 1]
+
+    def slots(role, transform=lambda v: v):
+        entity_id = ids[role]
+        return m.power_slots(history.get(entity_id, []), power_factor(entity_id), measured, transform)
+
+    # Netz
+    if ids["grid_export"]:
+        imports = slots("grid_import", lambda v: max(0.0, v))
+        exports = slots("grid_export", abs)
+    else:
+        sign = -1.0 if settings["grid_invert"] else 1.0
+        imports = slots("grid_import", lambda v: max(0.0, sign * v))
+        exports = slots("grid_import", lambda v: max(0.0, -sign * v))
+    known = [i is not None and e is not None for i, e in zip(imports, exports)]
+    coverage = sum(known) / done
+    if coverage < MIN_COVERAGE:
+        raise NoData(f"Netzsensor hat nur für {coverage:.0%} des Zeitraums Messwerte.")
+    mean_net = sum(i - e for i, e, k in zip(imports, exports, known) if k) / sum(known)
+    imports = [i if k else max(0.0, mean_net) for i, k in zip(imports, known)]
+    exports = [e if k else max(0.0, -mean_net) for e, k in zip(exports, known)]
+
+    # Preise und Wetter
+    day_local = [datetime.fromtimestamp(ts, zone) for ts in edges[:-1]]
+    dynamic = settings["tariff"]["type"] == "dynamic" or settings["feed_in"]["type"] == "spot"
+    spot = [0.0] * n
+    if dynamic:
+        cache = sources.spot_prices(start, end, day, day)
+        spot = [sources.price_at(cache, ts) for ts in edges[:-1]]
+        if any(value is None for value in spot):
+            raise NoData("Für diesen Tag liegen noch nicht alle Börsenpreise vor.")
+    buy = [tariff.buy_price(local, price, settings["tariff"]) for local, price in zip(day_local, spot)]
+    sell = [tariff.sell_price(price, settings["feed_in"]) if devices["pv"] else 0.0 for price in spot]
+
+    weather = None
+    if devices["hp"] or devices["pv"]:
+        weather = sources.weather(info["latitude"], info["longitude"])
+
+    pv = [0.0] * done
+    if devices["pv"]:
+        pv = [max(0.0, v) if v is not None else 0.0 for v in slots("pv_power")]
+
+    # Speicher
+    battery = None
+    bat_charge, bat_discharge = [0.0] * done, [0.0] * done
+    if devices["battery"]:
+        points = history.get(ids["battery_soc"], [])
+        cap = float(settings["battery_kwh"])
+        first = m.soc_at(points, start, cap)
+        if first is None:
+            raise NoData("Der Ladestand-Sensor des Heimspeichers hat keine Werte.")
+        delta = m.battery_flows(points, cap, measured)
+        bat_charge = [max(0.0, d) / optimizer.BATTERY_ETA / DT for d in delta]
+        bat_discharge = [max(0.0, -d) * optimizer.BATTERY_ETA / DT for d in delta]
+        battery = {"kwh": cap, "start": first, "end": m.soc_at(points, min(end, now), cap)}
+
+    # Wärmepumpe
+    hp = None
+    hp_actual = [0.0] * done
+    model_info = None
+    if devices["hp"]:
+        temps = [sources.at_hour(weather, "temperature", ts) for ts in edges[:-1]]
+        if any(t is None for t in temps):
+            raise NoData("Für diesen Tag fehlen Wetterdaten (verfügbar sind die letzten 31 Tage).")
+        climate, origin = sources.annual_temperatures(info["latitude"], info["longitude"])
+        model = heatpump.calibrate(float(settings["hp_annual_kwh"]), climate)
+        heat, cop, demand_kw = heatpump.day_profile(model, temps, DT)
+        hp = {"max_kw": float(settings["hp_max_kw"]), "heat": heat, "cop": cop, "demand_kw": demand_kw}
+        model_info = {
+            "mean_temperature": round(sum(temps) / n, 1),
+            "climate_source": origin,
+            "degree_days_year": round(sum(max(0.0, heatpump.HEATING_LIMIT_C - t) for t in climate) / 24
+                                      * 8760 / len(climate)),
+            "measured": False,
+        }
+        if ids["hp_power"]:
+            values = slots("hp_power", lambda v: max(0.0, v))
+            if sum(v is not None for v in values) >= MIN_COVERAGE * done:
+                hp_actual = [v or 0.0 for v in values]
+                # Gemessene Menge verschieben: gleiche Wärme, nur zu anderen Zeiten.
+                delivered = [p * c * DT for p, c in zip(hp_actual, cop[:done])]
+                # Ohne Optimierung liefe dieselbe Menge nach Bedarf, nicht zu den gemessenen Zeiten.
+                modelled = sum(heat[:done])
+                scale = sum(delivered) / modelled if modelled > 0 else 0.0
+                hp["heat"] = delivered + heat[done:]
+                hp["demand_kw"] = [p * scale for p in demand_kw[:done]] + demand_kw[done:]
+                model_info["measured"] = True
+        if not model_info["measured"]:
+            hp_actual = [min(hp["max_kw"], p) for p in demand_kw[:done]]
+
+    # E-Auto
+    ev = None
+    ev_home = [0.0] * done
+    if devices["ev"]:
+        points = history.get(ids["ev_soc"], [])
+        cap = float(settings["ev_kwh"])
+        first = m.soc_at(points, start, cap)
+        if first is None:
+            raise NoData("Der Ladestand-Sensor des E-Autos hat keine Werte.")
+        available = [max(0.0, (i - e + p + d - c) * DT) for i, e, p, d, c in
+                     zip(imports, exports, pv, bat_discharge, bat_charge)]
+        home, external, drive, away = m.ev_flows(points, cap, measured, available)
+        ev_home = [kwh / DT for kwh in home]
+        # Angesteckt ab dem ersten Laden zuhause bzw. ab der ersten Rückkehr
+        starts = [i for i, kwh in enumerate(home) if kwh > 0.05]
+        starts += [i for i in range(1, done) if away[i - 1] and not away[i]][:1]
+        ev = {"kwh": cap, "start": first, "end": m.soc_at(points, min(end, now), cap),
+              "drive": drive, "external": external, "away": away,
+              "plugged_from": min(starts) if starts else 0}
+
+    # Haushaltslast = alles, was weder verschiebbar noch erzeugt ist
+    load = [i - e + p + d - c - v - h for i, e, p, d, c, v, h in
+            zip(imports, exports, pv, bat_discharge, bat_charge, ev_home, hp_actual)]
+
+    actual_cost = sum((b * i - s * e) * DT for b, s, i, e in zip(buy, sell, imports, exports))
+
+    def window(count):
+        data = {"dt": DT, "buy": buy[:count], "sell": sell[:count], "load": load[:count], "pv": pv[:count]}
+        if battery:
+            data["battery"] = dict(battery)
+        if ev:
+            data["ev"] = dict(ev, drive=ev["drive"][:count], external=ev["external"][:count],
+                              away=ev["away"][:count])
+        if hp:
+            data["hp"] = {"max_kw": hp["max_kw"], "heat": hp["heat"][:count], "cop": hp["cop"][:count],
+                          "demand_kw": hp["demand_kw"][:count]}
+        return data
+
+    # Kennzahlen nur über den gemessenen Zeitraum, mit den tatsächlichen Endständen
+    past = window(done)
+    best = optimizer.optimize(past)
+    base = optimizer.reference(past)
+
+    gti = [None] * n
+    if devices["pv"]:
+        gti = [sources.at_hour(weather, "gti", ts) for ts in edges[:-1]]
+
+    plan = best
+    forecast_pv = list(pv)
+    forecast_load = list(load)
+    if not complete:
+        # Hüllkurve für den ganzen Tag: Rest aus Wettervorhersage und mittlerem Verbrauch
+        profile = average_profile(day, "load", zone)
+        fallback = sum(load) / done
+        factor = pv_forecast_factor(day, pv, gti[:done]) if devices["pv"] else 0.0
+        for i in range(done, n):
+            forecast_load.append(profile.get(day_local[i].strftime("%H:%M"), fallback))
+            forecast_pv.append(max(0.0, factor * (gti[i] or 0.0)))
+        full = {"dt": DT, "buy": buy, "sell": sell, "load": forecast_load, "pv": forecast_pv}
+        rest = n - done
+        if battery:
+            full["battery"] = dict(battery, end=min(battery["start"], battery["end"]))
+        if ev:
+            full["ev"] = dict(ev, drive=ev["drive"] + [0.0] * rest, external=ev["external"] + [0.0] * rest,
+                              away=ev["away"] + [False] * rest)
+        if hp:
+            full["hp"] = hp
+        plan = optimizer.optimize(full)
+
+    def energy(values):
+        return sum(values) * DT
+
+    def pad(values, digits=3):
+        return [round(v, digits) if v is not None else None for v in values] + [None] * (n - len(values))
+
+    efficiency = optimizer.efficiency(base["cost"], actual_cost, best["cost"])
+    own_use = [i + p + d - e - c for i, p, d, e, c in zip(imports, pv, bat_discharge, exports, bat_charge)]
+    result = {
+        "date": day.isoformat(),
+        "complete": complete,
+        "computed": now,
+        "fingerprint": fingerprint(settings),
+        "time_zone": info["time_zone"],
+        "measured_slots": done,
+        "coverage": round(coverage, 3),
+        "efficiency": None if efficiency is None else round(efficiency, 1),
+        "kpi": {
+            "cost_actual": round(actual_cost, 2),
+            "cost_optimum": round(best["cost"], 2),
+            "cost_reference": round(base["cost"], 2),
+            "consumption_kwh": round(energy(own_use), 1),
+            "import_kwh": round(energy(imports), 1),
+            "export_kwh": round(energy(exports), 1),
+            "pv_kwh": round(energy(pv), 1) if devices["pv"] else None,
+            "import_optimum_kwh": round(energy(best["import"]), 1),
+            "export_optimum_kwh": round(energy(best["export"]), 1),
+            "hp_kwh": round(energy(best["hp"]), 1) if hp else None,
+            "ev_home_kwh": round(energy(ev_home), 1) if ev else None,
+            "ev_external_kwh": round(sum(ev["external"]), 1) if ev else None,
+        },
+        "hp_model": model_info,
+        "series": {
+            "time": [int(ts) for ts in edges[:-1]],
+            "actual": pad([i - e for i, e in zip(imports, exports)]),
+            "optimum": pad([i - e for i, e in zip(plan["import"], plan["export"])]),
+            "price": pad(buy, 4),
+            "load": pad(load),
+            "pv": pad(pv),
+            "gti": gti,
+            "away": ev["away"] + [False] * (n - done) if ev else None,
+            "opt_battery": pad([c - d for c, d in zip(plan["battery_charge"], plan["battery_discharge"])]) if battery else None,
+            "opt_ev": pad(plan["ev"]) if ev else None,
+            "opt_hp": pad(plan["hp"]) if hp else None,
+        },
+    }
+    os.makedirs(DAYS_DIR, exist_ok=True)
+    with open(path(day) + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(result, f)
+    os.replace(path(day) + ".tmp", path(day))
+    return result
+
+
+def get(day, force=False):
+    """Gespeichertes Ergebnis, bei Bedarf neu gerechnet. Rückgabe: (Ergebnis, Hinweis)."""
+    with LOCK:
+        settings = config.load()
+        cached = read(day)
+        if cached and not force and cached.get("fingerprint") == fingerprint(settings):
+            if cached["complete"] or now_ts() - cached["computed"] < REFRESH_TODAY:
+                return cached, None
+        try:
+            return compute(day, settings), None
+        except Exception as error:
+            note = str(error) if isinstance(error, NoData) else f"Berechnung fehlgeschlagen: {error}"
+            if not isinstance(error, NoData):
+                print(f"Fehler bei {day}: {error!r}", flush=True)
+            if cached:
+                return cached, "Gespeicherter Stand, neu rechnen nicht möglich. " + note
+            return None, note
+
+
+def run_recent(days=7, force=False):
+    """Die letzten Tage inklusive heute. Rückgabe: Liste (Datum, ok, Hinweis)."""
+    zone = ZoneInfo(ha.config()["time_zone"])
+    last = today(zone)
+    report = []
+    # älteste zuerst, damit die Vorhersage für heute auf den Vortagen aufbauen kann
+    for offset in range(days, -1, -1):
+        day = last - timedelta(days=offset)
+        result, note = get(day, force=force)
+        report.append({"date": day.isoformat(), "ok": result is not None, "note": note})
+    return report
+
+
+def summary(days=7):
+    """Ausschöpfungsgrad über die letzten vollständigen Tage, nach Potenzial gewichtet."""
+    achieved = potential = 0.0
+    count = 0
+    fp = fingerprint(config.load())
+    for name in reversed(stored_days()):
+        data = read(date.fromisoformat(name))
+        if not data or not data["complete"] or data["fingerprint"] != fp:
+            continue
+        kpi = data["kpi"]
+        achieved += kpi["cost_reference"] - kpi["cost_actual"]
+        potential += kpi["cost_reference"] - kpi["cost_optimum"]
+        count += 1
+        if count == days:
+            break
+    if not count or potential < 0.05:
+        return {"efficiency": None, "days": count}
+    return {"efficiency": round(100 * achieved / potential, 1), "days": count,
+            "achieved_eur": round(achieved, 2), "potential_eur": round(potential, 2)}
+
+
+def scheduler():
+    """Rechnet nachts den Vortag fertig. Prüft stündlich, ob etwas fehlt."""
+    while True:
+        time.sleep(float(os.environ.get("SCHEDULER_SECONDS", "3600")))
+        try:
+            if not config.missing(config.load()):
+                zone = ZoneInfo(ha.config()["time_zone"])
+                yesterday = today(zone) - timedelta(days=1)
+                get(yesterday)
+        except Exception as error:
+            print(f"Nachtlauf: {error!r}", flush=True)

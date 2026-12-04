@@ -12,7 +12,7 @@
   [hidden] { display:none !important; }
   body { margin:0; font:400 15px/1.5 var(--font-sans); background:var(--bg); color:var(--text); }
   a { color:var(--primary); }
-  header { display:flex; flex-wrap:wrap; gap:var(--space-3) var(--space-6); align-items:center; padding:var(--space-3) var(--space-6); background:var(--surface); border-bottom:1px solid var(--border); }
+  header { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:var(--space-3) var(--space-6); align-items:center; padding:var(--space-3) var(--space-6); background:var(--surface); border-bottom:1px solid var(--border); }
   header img { display:block; height:40px; }
   nav a { display:inline-block; color:var(--text-muted); font-weight:500; text-decoration:none; padding:var(--space-2) var(--space-3); border-radius:var(--radius-md); }
   nav a.active { color:var(--text); background:var(--surface-sunken); font-weight:600; }
@@ -39,7 +39,7 @@
   label { display:block; font-weight:500; margin:var(--space-4) 0 var(--space-1); }
   .hint, .notice { color:var(--text-muted); font-size:13px; font-weight:400; }
   code { font-family:var(--font-mono); }
-  select, input[type=number] { width:100%; max-width:480px; padding:var(--space-2); border:1px solid var(--border-strong); border-radius:var(--radius-md); background:var(--surface-sunken); color:var(--text); font:inherit; }
+  select, input[type=number], input[type=text], input[type=time], input[type=date] { width:100%; max-width:480px; padding:var(--space-2); border:1px solid var(--border-strong); border-radius:var(--radius-md); background:var(--surface-sunken); color:var(--text); font:inherit; }
   input[type=checkbox] { accent-color:var(--primary); }
   button { padding:var(--space-2) var(--space-4); border:1px solid transparent; border-radius:var(--radius-md); background:var(--primary); color:var(--on-primary); font:500 14px/20px var(--font-sans); cursor:pointer; }
   :focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
@@ -54,6 +54,11 @@
   #status { margin-left:var(--space-3); color:var(--text-muted); }
   #status.ok { color:var(--success); }
   #status.fail { color:var(--danger); }
+  .banner { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); align-items:center; justify-content:space-between; padding:var(--space-3) var(--space-4); border-radius:var(--radius-md); margin-bottom:var(--space-6); background:var(--warning-bg); color:var(--warning); }
+  .banner.ready { background:var(--info-bg); color:var(--info); }
+  .banner strong { display:block; font-size:16px; }
+  .banner span { font-size:13px; }
+  .banner a { color:inherit; font-weight:600; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -68,6 +73,13 @@
   </nav>
 </header>
 <main>
+<div id="banner" class="banner {{ 'ready' if not missing }}" role="status" {% if not missing and (has_results or page == 'config') %}hidden{% endif %}>
+  <div>
+    <strong id="banner-title">{{ 'Schließe jetzt die Konfiguration ab' if missing else 'Noch keine Auswertung' }}</strong>
+    <span id="banner-text">{% if missing %}Es fehlt: {{ missing|join(', ') }}{% else %}Stoße in der Konfiguration die erste Berechnung an.{% endif %}</span>
+  </div>
+  {% if page != 'config' %}<a href="config">Zur Konfiguration →</a>{% endif %}
+</div>
 {% block content %}{% endblock %}
 </main>
 </body>
