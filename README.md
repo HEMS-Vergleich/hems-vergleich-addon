@@ -13,6 +13,7 @@ des Wetters (open-meteo.com, Standort auf zwei Nachkommastellen gerundet).
 Je Tag (lokale Zeit, 15-Minuten-Schritte) ein gemischt-ganzzahliges lineares Programm (HiGHS):
 minimiere Bezugskosten minus Einspeiseerlös. Perfekte Voraussicht für den Tag.
 
+- **Wärmepumpe:** 30 % ihres Tagesstroms laufen als Grundlast durch, 70 % sind verschiebbar.
 - **Haushaltslast:** aus den Messwerten abgeleitet, nicht verschiebbar. PV darf abgeregelt werden.
   Mit Wärmepumpe gibt es dafür keinen eigenen Messwert: Vom gemessenen Verbrauch wird der modellierte
   Tagesbedarf der Wärmepumpe abgezogen und der Rest nach dem Standardlastprofil BDEW H25 verteilt

@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.3.2
+- Wärmepumpe: Nur 70 % des Tagesstroms sind verschiebbar, 30 % laufen gleichmäßig durch
+- Chart: Optimum als Fläche mit Rand; Strompreis höher und mit abgeschnittener Achse
+
 ## 0.3.1
 - Behoben: „429 Too Many Requests“ beim Abruf der Börsenpreise. Eine Abfrage holt jetzt alle benötigten Tage; lehnt energy-charts.info ab, wartet das Add-on und meldet das verständlich
 

@@ -16,7 +16,7 @@
   .chart .zero { stroke:var(--border-strong); stroke-width:1; }
   .tip { position:absolute; top:0; pointer-events:none; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-md); padding:var(--space-2) var(--space-3); font:400 12px/18px var(--font-mono); white-space:nowrap; }
   .legend i.line { height:0; width:20px; border-top:3px solid var(--chart-netz); border-radius:0; }
-  .legend i.line.opt { border-top:3px dashed var(--chart-pv); }
+  .legend i.area { height:12px; width:20px; border-radius:2px; border-top:2px solid var(--chart-pv); background:color-mix(in srgb, var(--chart-pv) 22%, transparent); }
   details summary { cursor:pointer; font-weight:600; }
 </style>
 
@@ -47,11 +47,12 @@
     <h2>Netzbezug und Einspeisung</h2>
     <div class="legend">
       <span><i class="line"></i>Gemessen</span>
-      <span><i class="line opt"></i>Optimum</span>
+      <span><i class="area"></i>Optimum</span>
       <span class="hint">über 0: Bezug · unter 0: Einspeisung</span>
     </div>
     <div class="chart" id="chart-power"></div>
     <h2 style="margin-top:var(--space-4)">Strompreis</h2>
+    <p class="hint">Die Achse beginnt nicht bei 0.</p>
     <div class="chart" id="chart-price"></div>
   </div>
 
@@ -146,12 +147,13 @@ function niceStep(range) {
   return [1, 2, 5, 10].map(f => f * power).find(s => s >= raw);
 }
 
-function chart(box, lines, unit, height, digits) {
+function chart(box, lines, unit, height, digits, fromZero = true) {
   const s = data.series, n = s.time.length;
   const width = Math.max(300, box.clientWidth);
   const left = 44, right = 8, top = 16, bottom = 22;
   const values = lines.flatMap(l => l.values).filter(v => v != null);
-  let lo = Math.min(0, ...values), hi = Math.max(0, ...values);
+  let lo = Math.min(...(fromZero ? [0] : []), ...values), hi = Math.max(...(fromZero ? [0] : []), ...values);
+  if (!values.length) { lo = 0; hi = 1; }
   if (hi - lo < 0.1) hi = lo + 1;
   const step = niceStep(hi - lo);
   lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
@@ -166,13 +168,18 @@ function chart(box, lines, unit, height, digits) {
   const every = width < 500 ? 24 : 12;
   for (let i = 0; i < n; i += every) svg += `<text x="${x(i)}" y="${height - 6}" text-anchor="middle">${clock(i)}</text>`;
   for (const line of lines) {
-    let path = '', open = false;
+    let path = '', area = '', open = false;
+    const base = y(0).toFixed(1);
     line.values.forEach((v, i) => {
-      if (v == null) { open = false; return; }
-      path += `${open ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}H${x(i + 1).toFixed(1)}`;
+      if (v == null) { if (open) area += `V${base}Z`; open = false; return; }
+      const step = `${x(i).toFixed(1)} ${y(v).toFixed(1)}H${x(i + 1).toFixed(1)}`;
+      path += `${open ? 'L' : 'M'}${step}`;
+      area += open ? `L${step}` : `M${x(i).toFixed(1)} ${base}L${step}`;
       open = true;
     });
-    svg += `<path d="${path}" fill="none" stroke="${line.color}" stroke-width="2" ${line.dash ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`;
+    if (open) area += `V${base}Z`;
+    if (line.area) svg += `<path d="${area}" fill="${line.color}" fill-opacity="0.22" stroke="none"/>`;
+    svg += `<path d="${path}" fill="none" stroke="${line.color}" stroke-width="2" stroke-linejoin="round"/>`;
   }
   svg += `<line class="zero cross" y1="${top}" y2="${height - bottom}" visibility="hidden"/>`;
   box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${lines.map(l => l.name).join(' und ')} über 24 Stunden">${svg}</svg><div class="tip" hidden></div>`;
@@ -194,11 +201,12 @@ function chart(box, lines, unit, height, digits) {
 function charts() {
   if (!data) return;
   const s = data.series;
+  // Reihenfolge = Zeichenreihenfolge: Fläche zuerst, Messwerte darüber
   chart($('chart-power'), [
-    { name: 'Gemessen', values: s.actual, color: 'var(--chart-netz)' },
-    { name: 'Optimum', values: s.optimum, color: 'var(--chart-pv)', dash: true }
+    { name: 'Optimum', values: s.optimum, color: 'var(--chart-pv)', area: true },
+    { name: 'Gemessen', values: s.actual, color: 'var(--chart-netz)' }
   ], 'kW', 260, 2);
-  chart($('chart-price'), [{ name: 'Preis', values: s.price.map(v => v == null ? null : v * 100), color: 'var(--text-muted)' }], 'ct/kWh', 140, 1);
+  chart($('chart-price'), [{ name: 'Preis', values: s.price.map(v => v == null ? null : v * 100), color: 'var(--text-muted)' }], 'ct/kWh', 240, 1, false);
 }
 
 function table() {
