@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.3.3
+- Konfiguration: Die Sensor-Auswahl zeigt den aktuellen Wert in Klammern
+
 ## 0.3.2
 - Wärmepumpe: Nur 70 % des Tagesstroms sind verschiebbar, 30 % laufen gleichmäßig durch
 - Neue feste Benchmark für 0 %: Haushalt nach BDEW H25, Auto 18–24 Uhr, Wärmepumpe gleichmäßig, Speicher Eigenverbrauch

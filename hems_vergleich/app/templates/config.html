@@ -183,6 +183,13 @@ function excluded(entity, rule) {
   return rule.not.some(word => word.length <= 3 ? tokens.includes(word) : text.includes(word));
 }
 
+function currentValue(entity) {
+  if (['unavailable', 'unknown', ''].includes(entity.state)) return 'nicht verfügbar';
+  const number = Number(entity.state);
+  const value = Number.isFinite(number) ? number.toLocaleString('de-DE', { maximumFractionDigits: 2 }) : entity.state;
+  return `${value} ${entity.unit}`.trim();
+}
+
 function sensorItems(key, entities) {
   const rule = SENSORS[key];
   const ranked = entities.filter(e => matches(e, rule.kind))
@@ -193,8 +200,7 @@ function sensorItems(key, entities) {
     // Was ein Ausschlusswort trifft (z. B. der Heimspeicher beim Auto), wird nie vorgeschlagen.
     const favorite = points >= 3 && favorites < 3 && !excluded(e, rule);
     if (favorite) favorites++;
-    const state = ['unavailable', 'unknown', ''].includes(e.state) ? 'nicht verfügbar' : `${e.state} ${e.unit}`;
-    return { value: e.id, label: e.name, sub: `${e.id} · ${state}`, group: favorite ? '★ Vorschlag' : 'Weitere passende Sensoren' };
+    return { value: e.id, label: `${e.name} (${currentValue(e)})`, sub: e.id, group: favorite ? '★ Vorschlag' : 'Weitere passende Sensoren' };
   });
 }
 
