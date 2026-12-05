@@ -11,6 +11,9 @@ PRICE_URL = os.environ.get("PRICE_URL", "https://api.energy-charts.info/price")
 FORECAST_URL = os.environ.get("FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
 ARCHIVE_URL = os.environ.get("ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive")
 VAT = 1.19
+PRICE_DAYS_BACK = 10        # so weit zurück holt eine Preisabfrage mindestens
+MAX_INLINE_WAIT = 15        # Sekunden, die eine laufende Berechnung auf die API wartet
+_blocked_until = 0.0
 
 # Rückfall, falls das Wetterarchiv nicht erreichbar ist: grobe Monatsmittel Deutschland in Grad C.
 MONTHLY_MEAN_C = [1.0, 2.0, 5.0, 9.5, 13.5, 17.0, 19.0, 18.5, 14.5, 10.0, 5.0, 2.0]
@@ -32,26 +35,65 @@ def _write(name, value):
     os.replace(path + ".tmp", path)
 
 
+class Unavailable(Exception):
+    """Externe Daten sind gerade nicht abrufbar; die Meldung ist für die Oberfläche."""
+
+
 def spot_prices(start_ts, end_ts, local_start, local_end):
-    """{Unix-Sekunde: EUR/kWh netto} für den Zeitraum. Wird dauerhaft zwischengespeichert,
-    weil die API nur wenige Abfragen pro Minute erlaubt."""
+    """{Unix-Sekunde: EUR/kWh netto} für den Zeitraum.
+
+    Energy-Charts begrenzt die Zahl der Abfragen. Deshalb holt eine Abfrage gleich alle Tage,
+    die das Add-on braucht, das Ergebnis bleibt auf der Platte, und nach einer Ablehnung (429)
+    wird erst nach der Wartezeit wieder gefragt."""
+    global _blocked_until
     cache = {int(k): v for k, v in (_read("prices.json") or {}).items()}
-    wanted = range(int(start_ts), int(end_ts), 3600)
-    if any(not any(ts + q in cache for q in (0, 900, 1800, 2700)) for ts in wanted):
-        response = requests.get(
-            PRICE_URL,
-            params={"bzn": "DE-LU", "start": local_start.isoformat(), "end": local_end.isoformat()},
-            timeout=30,
-        )
-        response.raise_for_status()
-        body = response.json()
+    if _complete(cache, start_ts, end_ts):
+        return cache
+    today = date.today()
+    first = min(local_start, today - timedelta(days=PRICE_DAYS_BACK))
+    last = max(local_end, today + timedelta(days=1))
+    for attempt in (1, 2):
+        wait = _blocked_until - time.time()
+        if wait > 0:
+            if attempt == 2 and wait <= MAX_INLINE_WAIT:
+                time.sleep(wait)
+            else:
+                break
+        try:
+            response = requests.get(
+                PRICE_URL,
+                params={"bzn": "DE-LU", "start": first.isoformat(), "end": last.isoformat()},
+                timeout=30,
+            )
+            if response.status_code == 429:
+                _blocked_until = time.time() + _retry_after(response)
+                continue
+            response.raise_for_status()
+            body = response.json()
+        except (requests.RequestException, ValueError) as error:
+            raise Unavailable(f"Börsenpreise konnten nicht geladen werden (energy-charts.info): {error}")
         for ts, value in zip(body.get("unix_seconds") or [], body.get("price") or []):
             if value is not None:
                 cache[int(ts)] = float(value) / 1000.0
         limit = time.time() - 500 * 86400
         cache = {k: v for k, v in cache.items() if k > limit}
         _write("prices.json", cache)
-    return cache
+        return cache
+    minutes = max(1, int((_blocked_until - time.time()) / 60 + 0.99))
+    raise Unavailable("energy-charts.info nimmt gerade keine weiteren Abfragen an. "
+                      f"Bitte in etwa {minutes} Minute{'n' if minutes > 1 else ''} erneut versuchen.")
+
+
+def _complete(cache, start_ts, end_ts):
+    return all(any(ts + q in cache for q in (0, 900, 1800, 2700))
+               for ts in range(int(start_ts), int(end_ts), 3600))
+
+
+def _retry_after(response):
+    try:
+        return min(3600.0, max(1.0, float(response.headers.get("Retry-After"))))
+    except (TypeError, ValueError):
+        return 60.0
 
 
 def price_at(cache, ts):

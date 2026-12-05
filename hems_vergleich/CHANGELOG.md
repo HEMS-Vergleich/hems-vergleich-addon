@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.3.1
+- Behoben: „429 Too Many Requests“ beim Abruf der Börsenpreise. Eine Abfrage holt jetzt alle benötigten Tage; lehnt energy-charts.info ab, wartet das Add-on und meldet das verständlich
+
 ## 0.3.0
 - Effizienz in Prozent: gemessene Stromkosten gegen den kostenoptimalen Tagesfahrplan (Optimum) und den Betrieb ohne Optimierung
 - Dashboard mit 24-Stunden-Verlauf, Strompreis und Blättern durch frühere Tage

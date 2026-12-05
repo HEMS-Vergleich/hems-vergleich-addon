@@ -357,8 +357,9 @@ def get(day, force=False):
         try:
             return compute(day, settings), None
         except Exception as error:
-            note = str(error) if isinstance(error, NoData) else f"Berechnung fehlgeschlagen: {error}"
-            if not isinstance(error, NoData):
+            expected = isinstance(error, (NoData, sources.Unavailable))
+            note = str(error) if expected else f"Berechnung fehlgeschlagen: {error}"
+            if not expected:
                 print(f"Fehler bei {day}: {error!r}", flush=True)
             if cached:
                 return cached, "Gespeicherter Stand, neu rechnen nicht möglich. " + note
