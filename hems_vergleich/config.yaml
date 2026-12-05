@@ -1,5 +1,5 @@
 name: HEMS-Vergleich
-version: "0.2.0"
+version: "0.3.0"
 slug: hems_vergleich
 description: Wertet dein Heimenergiemanagement lokal aus, mit Dashboard und Konfiguration.
 url: https://hems-vergleich.org
@@ -14,3 +14,4 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:chart-bar
 panel_title: HEMS-Vergleich
+image: ghcr.io/hems-vergleich/{arch}-hems-vergleich-addon
