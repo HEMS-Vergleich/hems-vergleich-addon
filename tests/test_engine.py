@@ -152,14 +152,22 @@ def test_tariffs():
     assert tariff.sell_price(-0.02, {"type": "spot"}) == 0
 
 
-def test_reference_charges_after_return_not_before():
-    drive, away = [0.0] * N, [False] * N
-    for t in range(60, 68):
-        drive[t], away[t] = 1.5, True
-    car = dict(ev(30.0, 30.0, drive=drive, away=away), plugged_from=68)
-    power, missing = o.reference_charging(car, N, DT)
-    assert sum(power[:68]) == 0 and power[68] == pytest.approx(11)
-    assert sum(power) * DT == pytest.approx(12 / o.EV_ETA) and missing == pytest.approx(0)
+def test_benchmark_has_fixed_times():
+    day = make(hp={"max_kw": 3.0, "heat": [0.75] * N, "cop": [3.0] * N, "demand_kw": [0.5] * 48 + [1.5] * 48})
+    day.update(load=[1.0] * 48 + [0.0] * 48, weights=[1.0] * N, ev={"home_kwh": 12.0})
+    r = o.reference(day)
+    assert r["ev"][:72] == [0.0] * 72 and r["ev"][72:] == [pytest.approx(2.0)] * 24   # 18 bis 24 Uhr
+    assert r["hp"] == [pytest.approx(1.0)] * N                                        # gleichmäßig
+    assert r["import"][0] == pytest.approx(0.5 + 1.0)                                 # Haushalt nach Profil
+
+
+def test_benchmark_on_running_day_keeps_evening_charging():
+    day = make()
+    day.update(load=[0.0] * 56, pv=[0.0] * 56)
+    day.update(done=56, ev={"home_kwh": 12.0})
+    r = o.reference(day)
+    assert sum(r["ev"]) * DT == pytest.approx(12.0) and sum(r["ev"][:72]) == 0
+    assert r["cost"] == pytest.approx(sum(day["buy"][72:]) * 2.0 * DT)
 
 
 def test_heat_pump_timing_counts_without_own_sensor():

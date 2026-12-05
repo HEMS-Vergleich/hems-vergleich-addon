@@ -2,6 +2,9 @@
 
 ## 0.3.2
 - Wärmepumpe: Nur 70 % des Tagesstroms sind verschiebbar, 30 % laufen gleichmäßig durch
+- Neue feste Benchmark für 0 %: Haushalt nach BDEW H25, Auto 18–24 Uhr, Wärmepumpe gleichmäßig, Speicher Eigenverbrauch
+- Dashboard: groß die Effizienz der letzten 7 Tage, klein der gewählte Tag
+- Optimum-Fläche entspricht bis jetzt genau der Kennzahl, danach Plan ab den aktuellen Ladeständen
 - Chart: Optimum als Fläche mit Rand; Strompreis höher und mit abgeschnittener Achse
 
 ## 0.3.1

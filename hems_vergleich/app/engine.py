@@ -26,7 +26,7 @@ STEP = 900
 DT = STEP / 3600
 MIN_COVERAGE = 0.8
 REFRESH_TODAY = 15 * 60
-RULES_VERSION = 4
+RULES_VERSION = 5
 LOCK = threading.Lock()
 
 
@@ -232,12 +232,8 @@ def compute(day, settings=None):
                      zip(imports, exports, pv, bat_discharge, bat_charge)]
         home, external, drive, away = m.ev_flows(points, cap, measured, available)
         ev_home = [kwh / DT for kwh in home]
-        # Angesteckt ab dem ersten Laden zuhause bzw. ab der ersten Rückkehr
-        starts = [i for i, kwh in enumerate(home) if kwh > 0.05]
-        starts += [i for i in range(1, done) if away[i - 1] and not away[i]][:1]
         ev = {"kwh": cap, "start": first, "end": m.soc_at(points, min(end, now), cap),
-              "drive": drive, "external": external, "away": away,
-              "plugged_from": min(starts) if starts else 0}
+              "drive": drive, "external": external, "away": away}
 
     # Haushaltslast = alles, was weder verschiebbar noch erzeugt ist
     load = [i - e + p + d - c - v for i, e, p, d, c, v in
@@ -265,7 +261,16 @@ def compute(day, settings=None):
     # Kennzahlen nur über den gemessenen Zeitraum, mit den tatsächlichen Endständen
     past = window(done)
     best = optimizer.optimize(past)
-    base = optimizer.reference(past)
+    benchmark = {"dt": DT, "buy": buy, "sell": sell, "load": load, "pv": pv, "done": done,
+                 "weights": [household.weight(t) for t in day_local[:done]],
+                 "evening": [t.hour >= 18 for t in day_local]}
+    if battery:
+        benchmark["battery"] = dict(battery)
+    if ev:
+        benchmark["ev"] = {"home_kwh": sum(ev_home) * DT}
+    if hp:
+        benchmark["hp"] = {"max_kw": hp["max_kw"], "demand_kw": hp["demand_kw"][:done]}
+    base = optimizer.reference(benchmark)
 
     gti = [None] * n
     if devices["pv"]:
@@ -282,16 +287,22 @@ def compute(day, settings=None):
         for i in range(done, n):
             forecast_load.append(profile.get(day_local[i].strftime("%H:%M"), fallback))
             forecast_pv.append(max(0.0, factor * (gti[i] or 0.0)))
-        full = {"dt": DT, "buy": buy, "sell": sell, "load": forecast_load, "pv": forecast_pv}
+        # Bis jetzt zeigt der Chart genau das Optimum der Kennzahl, danach den Plan ab den echten Ladeständen
+        ahead = {"dt": DT, "buy": buy[done:], "sell": sell[done:],
+                 "load": forecast_load[done:], "pv": forecast_pv[done:]}
         rest = n - done
         if battery:
-            full["battery"] = dict(battery, end=min(battery["start"], battery["end"]))
+            ahead["battery"] = {"kwh": battery["kwh"], "start": battery["end"],
+                                "end": min(battery["start"], battery["end"])}
         if ev:
-            full["ev"] = dict(ev, drive=ev["drive"] + [0.0] * rest, external=ev["external"] + [0.0] * rest,
-                              away=ev["away"] + [False] * rest)
+            ahead["ev"] = {"kwh": ev["kwh"], "start": ev["end"], "end": ev["end"], "drive": [0.0] * rest,
+                           "external": [0.0] * rest, "away": [False] * rest}
         if hp:
-            full["hp"] = hp
-        plan = optimizer.optimize(full)
+            ahead["hp"] = {"max_kw": hp["max_kw"], "heat": hp["heat"][done:], "cop": hp["cop"][done:],
+                           "demand_kw": hp["demand_kw"][done:]}
+        later = optimizer.optimize(ahead)
+        plan = {key: best[key] + later[key]
+                for key in ("import", "export", "battery_charge", "battery_discharge", "ev", "hp")}
 
     def energy(values):
         return sum(values) * DT
@@ -401,13 +412,14 @@ def summary(days=7):
 
 
 def scheduler():
-    """Rechnet nachts den Vortag fertig. Prüft stündlich, ob etwas fehlt."""
+    """Hält die letzten Tage aktuell, damit die 7-Tage-Zahl auch ohne Knopfdruck vollständig ist.
+    Fertige Tage kommen aus dem Speicher, gerechnet wird nur, was fehlt oder veraltet ist."""
+    wait = min(60.0, float(os.environ.get("SCHEDULER_SECONDS", "3600")))
     while True:
-        time.sleep(float(os.environ.get("SCHEDULER_SECONDS", "3600")))
+        time.sleep(wait)
+        wait = float(os.environ.get("SCHEDULER_SECONDS", "3600"))
         try:
             if not config.missing(config.load()):
-                zone = ZoneInfo(ha.config()["time_zone"])
-                yesterday = today(zone) - timedelta(days=1)
-                get(yesterday)
+                run_recent(days=7)
         except Exception as error:
             print(f"Nachtlauf: {error!r}", flush=True)

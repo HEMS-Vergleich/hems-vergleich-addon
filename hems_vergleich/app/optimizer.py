@@ -130,48 +130,37 @@ def cost(day, imports, exports):
     return sum((b * i - s * e) * day["dt"] for b, s, i, e in zip(day["buy"], day["sell"], imports, exports))
 
 
-def reference_charging(ev, n, dt):
-    """Lädt mit voller Leistung, sobald das Auto angesteckt ist (plugged_from), bis die Energie
-    des Tages nachgeladen ist. Reicht der Startstand für eine frühere Fahrt nicht, wird vorher geladen.
-    Rückgabe: (Leistung je Zeitschritt, nicht untergebrachte kWh)."""
-    power = [0.0] * n
-    remaining = max(0.0, ev["end"] - ev["start"] + sum(ev["drive"]) - sum(ev["external"])) / EV_ETA
-
-    def charge(t, wanted):
-        nonlocal remaining
-        if ev["away"][t]:
-            return 0.0
-        added = max(0.0, min(EV_MAX_KW - power[t], wanted / dt, remaining / dt))
-        power[t] += added
-        remaining -= added * dt
-        return added * dt
-
-    # Pflichtladung vor Fahrten, die der Startstand allein nicht deckt
-    level, plugged_from = ev["start"], ev.get("plugged_from", 0)
-    for t in range(min(plugged_from, n)):
-        level += ev["external"][t] - ev["drive"][t]
-        if level < 0:
-            for earlier in range(t):
-                level += charge(earlier, -level / EV_ETA) * EV_ETA
-                if level >= 0:
-                    break
-    for t in list(range(plugged_from, n)) + list(range(plugged_from)):
-        charge(t, remaining)
-    return power, remaining
-
-
 def reference(day):
-    """Ohne Optimierung: Auto lädt sofort, Batterie nur Eigenverbrauch, Wärmepumpe nach Bedarf."""
+    """Feste Benchmark für 0 %, für alle gleich. Nur die Energiemengen stammen vom Tag, die Uhrzeiten nicht:
+    Haushalt nach Standardlastprofil (weights), Auto gleichmäßig von 18 bis 24 Uhr (evening),
+    Wärmepumpe gleichmäßig, Speicher maximiert den Eigenverbrauch, PV wie gemessen.
+
+    day: buy und sell für den ganzen Tag; load, pv und die Wärmepumpe bis zum gemessenen Zeitpunkt (done).
+    ev["home_kwh"] ist die zuhause geladene Energie (AC)."""
     dt, n = day["dt"], len(day["buy"])
+    done = day.get("done", n)
+    rest = [0.0] * (n - done)
     battery, ev, hp = day.get("battery"), day.get("ev"), day.get("hp")
+    load = day["load"][:done]
+    if day.get("weights"):
+        total = max(0.0, sum(load))
+        weights = day["weights"][:done]
+        load = [total * w / sum(weights) for w in weights]
+    load = load + rest
+    pv = day["pv"][:done] + rest
     hp_power = [0.0] * n
     if hp:
-        hp_power = [min(hp["max_kw"], p) for p in hp["demand_kw"]]
-    ev_power, ev_missing = reference_charging(ev, n, dt) if ev else ([0.0] * n, 0.0)
+        mean_kw = sum(min(hp["max_kw"], p) for p in hp["demand_kw"][:done]) / done
+        hp_power = [mean_kw] * done + rest
+    ev_power = [0.0] * n
+    if ev:
+        evening = day.get("evening") or [t >= n * 3 // 4 for t in range(n)]
+        power = ev["home_kwh"] / (sum(evening) * dt)
+        ev_power = [power if on else 0.0 for on in evening]
     imports, exports = [], []
     soc = battery["start"] if battery else 0.0
     for t in range(n):
-        net = day["load"][t] + ev_power[t] + hp_power[t] - day["pv"][t]
+        net = load[t] + ev_power[t] + hp_power[t] - pv[t]
         if battery:
             limit = battery["kwh"] * BATTERY_C_RATE
             if net < 0:
@@ -186,11 +175,10 @@ def reference(day):
         exports.append(max(0.0, -net))
     total = cost(day, imports, exports)
     # Unterschiedliche Endstände mit dem mittleren Preis ausgleichen, damit gleich viel Energie verglichen wird.
-    mean_price = sum(day["buy"]) / n
     if battery:
+        mean_price = sum(day["buy"]) / n
         gap = battery["end"] - soc
         total += gap * mean_price / BATTERY_ETA if gap > 0 else gap * mean_price * BATTERY_ETA
-    total += ev_missing * mean_price
     return {"import": imports, "export": exports, "ev": ev_power, "hp": hp_power, "cost": total}
 
 

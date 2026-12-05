@@ -28,7 +28,11 @@ minimiere Bezugskosten minus Einspeiseerlös. Perfekte Voraussicht für den Tag.
   18 % Warmwasser). COP = 5,5 − (Zieltemperatur − Außentemperatur)/20, Heizkurve Niveau 0, Steigung 1,2.
   Die Wärme eines Tages darf in beliebige Zeitschritte gelegt werden, bis zur maximalen Leistung.
   Gebäudeträgheit und Komfortgrenzen sind **nicht** modelliert.
-- **Ohne Optimierung:** Auto lädt sofort, Speicher nur Eigenverbrauch, Wärmepumpe nach Bedarf.
+- **Ohne Optimierung (0 %):** eine feste Benchmark, für alle gleich. Die Energiemengen sind die des Tages,
+  die Uhrzeiten fest: Haushalt nach BDEW H25, Auto gleichmäßig von 18 bis 24 Uhr (eigene Festlegung, kein
+  offizielles Standardprofil), Wärmepumpe gleichmäßig, Speicher maximiert den Eigenverbrauch, PV wie gemessen.
+- **7-Tage-Wert:** Summe der erreichten durch Summe der möglichen Ersparnis. Jeder Tag wird einzeln gerechnet;
+  wer das Autoladen auf einen günstigeren Tag verschiebt, bekommt dafür nichts gutgeschrieben.
 
 Ergebnisse liegen unter `/data/days` und bleiben auch erhalten, wenn Home Assistant die Historie löscht.
 Gerechnet wird auf Knopfdruck, beim Öffnen des Dashboards und nachts für den Vortag.

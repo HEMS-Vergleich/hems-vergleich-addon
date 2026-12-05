@@ -8,7 +8,7 @@
   .hero { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:var(--space-6) var(--space-12); text-align:center; padding:var(--space-8) var(--space-4); }
   .hero .big { font:700 clamp(64px, 16vw, 112px)/1 var(--font-display); }
   .hero .caption { font-weight:600; margin-top:var(--space-2); }
-  .hero .week { font:700 32px/40px var(--font-display); }
+  .hero .small { font:700 32px/40px var(--font-display); }
   .chart { position:relative; }
   .chart svg { display:block; width:100%; touch-action:pan-y; }
   .chart text { fill:var(--text-muted); font:400 11px var(--font-mono); }
@@ -33,13 +33,14 @@
 <div id="content" hidden>
   <div class="panel hero">
     <div>
-      <div class="big" id="eff">–</div>
+      <div class="big" id="week">–</div>
       <div class="caption">Effizienz deines HEMS</div>
-      <div class="hint" id="eff-note"></div>
-    </div>
-    <div id="week-box">
-      <div class="week" id="week">–</div>
       <div class="hint" id="week-note"></div>
+    </div>
+    <div>
+      <div class="small" id="eff">–</div>
+      <div class="caption" id="eff-label">Heute</div>
+      <div class="hint" id="eff-note"></div>
     </div>
   </div>
 
@@ -114,16 +115,19 @@ function render(week) {
   const until = new Date((data.series.time[0] + data.measured_slots * 900) * 1000)
     .toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: data.time_zone });
   $('eff').textContent = data.efficiency == null ? '–' : `${de(data.efficiency, 0)} %`;
-  let note = data.complete ? 'Dieser Tag, 100 % = Optimum, 0 % = ohne Optimierung' : `Vorläufig, Stand ${until} Uhr`;
-  if (data.efficiency == null) note = 'An diesem Tag gab es bisher kaum etwas zu optimieren (unter 5 ct Unterschied).';
-  else if (data.efficiency > 100) note += '. Über 100 %: Messwerte oder Annahmen passen nicht ganz zusammen.';
-  else if (data.efficiency < 0) note += '. Unter 0 %: teurer als ohne Optimierung.';
+  const isToday = !data.complete;
+  $('eff-label').textContent = isToday ? 'Heute' : new Date(data.series.time[0] * 1000)
+    .toLocaleDateString('de-DE', { day: 'numeric', month: 'long', timeZone: data.time_zone });
+  let note = isToday ? `Vorläufig, Stand ${until} Uhr` : 'Einzeltage schwanken stärker als der 7-Tage-Wert.';
+  if (data.efficiency == null) note = 'Kaum etwas zu optimieren (unter 5 ct Unterschied).';
+  else if (data.efficiency > 100) note += ' Über 100 %: Messwerte oder Annahmen passen nicht ganz zusammen.';
+  else if (data.efficiency < 0) note += ' Unter 0 %: teurer als die Benchmark.';
   $('eff-note').textContent = note;
-  $('week-box').hidden = week.efficiency == null;
-  if (week.efficiency != null) {
-    $('week').textContent = `${de(week.efficiency, 0)} %`;
-    $('week-note').textContent = `über ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich`;
-  }
+  $('week').textContent = week.efficiency == null ? '–' : `${de(week.efficiency, 0)} %`;
+  $('week-note').textContent = week.efficiency != null
+    ? `letzte ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich · 100 % = Optimum, 0 % = ohne Optimierung`
+    : week.days ? 'In den letzten Tagen gab es kaum etwas zu optimieren.'
+    : 'Noch kein vollständiger Tag berechnet. In der Konfiguration „Berechnung anstoßen“.';
 
   const card = (label, value, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${sub || ''}</div></div>`;
   $('cards').innerHTML = [
@@ -139,7 +143,7 @@ function render(week) {
   charts();
   table();
   const m = data.hp_model;
-  $('assumptions').textContent = m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '';
+  $('assumptions').textContent = 'Ohne Optimierung heißt, für alle gleich: Haushalt nach Standardlastprofil, Auto lädt von 18 bis 24 Uhr, Wärmepumpe gleichmäßig, Speicher maximiert den Eigenverbrauch. ' + (m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '');
 }
 
 function niceStep(range) {
