@@ -1,5 +1,5 @@
 name: HEMS-Vergleich
-version: "0.3.0"
+version: "0.3.1"
 slug: hems_vergleich
 description: Wertet dein Heimenergiemanagement lokal aus, mit Dashboard und Konfiguration.
 url: https://hems-vergleich.org
