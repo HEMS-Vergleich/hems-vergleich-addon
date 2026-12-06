@@ -316,7 +316,7 @@ function bind() {
 }
 
 async function init() {
-  const response = await fetch('api/settings').then(r => r.json());
+  const response = await getJson('api/settings');
   settings = response.settings;
   missing = response.missing;
   $('iid').textContent = settings.installation_id;
@@ -337,32 +337,85 @@ async function init() {
     ...data.systems.map(h => ({ value: h.name, label: h.name, sub: h.producer, group: 'Alle Systeme' }))
   ]));
   try {
-    const reply = await fetch('api/entities');
-    const entities = await reply.json();
-    if (!reply.ok) throw new Error(entities.error);
+    const entities = await getJson('api/entities');
     Object.keys(SENSORS).forEach(key => combos[key].setItems(sensorItems(key, entities)));
   } catch (error) {
-    $('load-error').textContent = '× Die Sensoren konnten nicht geladen werden. ' + (error.message || '');
-    $('load-error').hidden = false;
+    loadError('Die Sensoren konnten nicht geladen werden. ' + (error.message || ''));
+  }
+  // Läuft noch eine Berechnung (z. B. nach Neuladen der Seite), weiter anzeigen.
+  getJson('api/compute').then(job => { if (job.running) compute(false); }).catch(() => {});
+}
+
+const OFFLINE = 'Keine Verbindung zum Add-on. Bitte die Seite neu laden.';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function getJson(url, options) {
+  let response;
+  try { response = await fetch(url, options); } catch { throw new TypeError(OFFLINE); }
+  const data = await response.json().catch(() => null);
+  if (!data) throw new TypeError(OFFLINE);
+  if (!response.ok) throw new Error(data.error || OFFLINE);
+  return data;
+}
+
+async function computeStatus() {
+  for (let attempt = 1; ; attempt++) {
+    try { return await getJson('api/compute'); } catch (error) {
+      if (attempt >= 20) throw error;
+      await sleep(1500);
+    }
+  }
+}
+
+// Stand abfragen, bis die Berechnung fertig ist. Einzelne Aussetzer der Verbindung sind egal.
+async function waitForCompute() {
+  for (;;) {
+    await sleep(1500);
+    const job = await computeStatus();
+    if (job.running) {
+      if (job.total) setStatus(`Berechnet … ${job.done} von ${job.total} Tagen`);
+      continue;
+    }
+    if (job.ok === null) throw new Error('Das Add-on wurde neu gestartet. Bitte noch einmal anstoßen.');
+    if (!job.ok) throw new Error(job.error);
+    location.href = './';
+    return;
+  }
+}
+
+async function compute(start) {
+  $('compute').disabled = true;
+  setStatus('Berechnet die letzten Tage, das kann eine Minute dauern …');
+  try {
+    if (start) {
+      const before = (await computeStatus()).run;
+      try {
+        await getJson('api/compute', { method: 'POST' });
+      } catch (error) {
+        // Die Antwort kann verloren gehen, obwohl die Berechnung läuft: dann nachsehen.
+        if (!(error instanceof TypeError) || (await computeStatus()).run === before) throw error;
+      }
+    }
+    await waitForCompute();
+  } catch (error) {
+    setStatus('× ' + (error.message || 'Berechnung fehlgeschlagen'), 'fail');
+    $('compute').disabled = missing.length > 0;
   }
 }
 
 $('compute').onclick = async () => {
   $('compute').disabled = true;
   document.activeElement?.blur();
-  await new Promise(r => setTimeout(r, 50));
+  await sleep(50);
   await queue;
-  setStatus('Berechnet die letzten Tage, das kann eine Minute dauern …');
-  try {
-    const response = await fetch('api/compute', { method: 'POST' });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
-    location.href = './';
-  } catch (error) {
-    setStatus('× ' + (error.message || 'Berechnung fehlgeschlagen'), 'fail');
-    $('compute').disabled = false;
-  }
+  compute(true);
 };
-init();
+
+function loadError(text) {
+  $('load-error').textContent = '× ' + text;
+  $('load-error').hidden = false;
+}
+
+init().catch(error => loadError(error.message));
 </script>
 {% endblock %}

@@ -377,7 +377,7 @@ def get(day, force=False):
             return None, note
 
 
-def run_recent(days=7, force=False):
+def run_recent(days=7, force=False, progress=None):
     """Die letzten Tage inklusive heute. Rückgabe: Liste (Datum, ok, Hinweis)."""
     zone = ZoneInfo(ha.config()["time_zone"])
     last = today(zone)
@@ -387,6 +387,8 @@ def run_recent(days=7, force=False):
         day = last - timedelta(days=offset)
         result, note = get(day, force=force)
         report.append({"date": day.isoformat(), "ok": result is not None, "note": note})
+        if progress:
+            progress(len(report), days + 1)
     return report
 
 

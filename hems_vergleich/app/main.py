@@ -69,18 +69,45 @@ def api_hems():
     return jsonify(hems_list())
 
 
+# Die Berechnung läuft im Hintergrund: Eine Anfrage, die bis zum Ende offen bleibt, kann
+# unterwegs abreißen (Browser meldet dann nur "Failed to fetch"). Die Seite fragt den Stand ab.
+job = {"run": 0, "running": False, "done": 0, "total": 0, "ok": None, "error": None}
+job_lock = threading.Lock()
+
+
+def compute_job():
+    def progress(done, total):
+        job.update(done=done, total=total)
+
+    ok, error = False, None
+    try:
+        report = engine.run_recent(days=7, force=True, progress=progress)
+        ok = any(item["ok"] for item in report)
+        if not ok:
+            error = report[-1]["note"] or "Keine Messwerte"
+    except requests.RequestException as exception:
+        error = f"Home Assistant nicht erreichbar: {exception}"
+    except Exception as exception:
+        app.logger.exception("Berechnung fehlgeschlagen")
+        error = f"Berechnung fehlgeschlagen: {exception}"
+    job.update(running=False, ok=ok, error=error)
+
+
 @app.post("/api/compute")
 def api_compute():
     gaps = config.missing(config.load())
     if gaps:
         return jsonify({"error": "Konfiguration unvollständig", "missing": gaps}), 400
-    try:
-        report = engine.run_recent(days=7, force=True)
-    except requests.RequestException as error:
-        return jsonify({"error": f"Home Assistant nicht erreichbar: {error}"}), 502
-    if not any(item["ok"] for item in report):
-        return jsonify({"error": report[-1]["note"] or "Keine Messwerte", "report": report}), 422
-    return jsonify({"ok": True, "report": report})
+    with job_lock:
+        if not job["running"]:
+            job.update(run=job["run"] + 1, running=True, done=0, total=0, ok=None, error=None)
+            threading.Thread(target=compute_job, daemon=True).start()
+    return jsonify(job), 202
+
+
+@app.get("/api/compute")
+def api_compute_status():
+    return jsonify(job)
 
 
 @app.get("/api/day")

@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.3.4
+- Berechnung läuft im Hintergrund mit Fortschrittsanzeige; kein „Failed to fetch“ mehr, wenn die Verbindung kurz abreißt
+
 ## 0.3.3
 - Konfiguration: Die Sensor-Auswahl zeigt den aktuellen Wert in Klammern
 
