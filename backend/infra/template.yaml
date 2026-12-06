@@ -1,0 +1,432 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  HEMS-Vergleich Backend: Ingest (Lambda-URL), Aggregation (Lambda, stündlich), Daten in S3,
+  öffentliche JSON-Dateien über CloudFront auf api.hems-vergleich.org. Kein API Gateway.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: api.hems-vergleich.org
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+  CertificateArn:
+    Type: String
+    Description: ACM-Zertifikat aus cert.yaml (us-east-1)
+  CodeBucket:
+    Type: String
+    Description: S3-Bucket mit dem Lambda-Paket
+  CodeKey:
+    Type: String
+    Default: hems-backend/lambda.zip
+  AllowedOrigin:
+    Type: String
+    Default: https://hems-vergleich.org
+    Description: Seite, die die öffentlichen JSON-Dateien im Browser lesen darf (CORS)
+  AllowedOriginWww:
+    Type: String
+    Default: https://www.hems-vergleich.org
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Adresse für Fehleralarme. Leer = kein Alarm.
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    Description: Gleichzeitige Ingest-Aufrufe begrenzen. 0 = aus (neue Konten haben oft zu wenig Kontingent).
+
+  PowBits:
+    Type: Number
+    Default: 20
+    MinValue: 8
+    MaxValue: 26
+    Description: Schwierigkeit der Rechenaufgabe je Upload (Nullbits). 20 = etwa eine Sekunde. Bei Angriffen erhöhen.
+  HashSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Zufallswert für den Tages-Hash der Absender (Mengenbegrenzung). Wird von deploy.sh erzeugt.
+  OriginSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Geheimer Header, den nur CloudFront mitschickt. Direktaufrufe der Lambda-URL werden abgelehnt.
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  LimitConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+
+Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Statement:
+          - Sid: CloudFrontReadsPublicPrefixOnly
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub "${DataBucket.Arn}/public/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+
+  # Zähler für die Mengenbegrenzung: nur gesalzene Hashes, laufen nach 2 Tagen ab
+  RateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: k, AttributeType: S}]
+      KeySchema: [{AttributeName: k, KeyType: HASH}]
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+
+  # ---------- Lambda ----------
+  IngestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: ingest
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket     # ohne dieses Recht meldet S3 bei fehlendem Objekt AccessDenied statt NoSuchKey
+                Resource: !GetAtt DataBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${DataBucket.Arn}/installations/*"
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${DataBucket.Arn}/public/data/v1/peers/*"
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt RateTable.Arn
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt AggregateFunction.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt IngestLogs.Arn
+
+  AggregateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: aggregate
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${DataBucket.Arn}/installations/*"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${DataBucket.Arn}/public/data/v1/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt AggregateLogs.Arn
+
+  # Protokolle enthalten keine Bodies und keine IPs (der Code loggt nichts); kurze Aufbewahrung
+  IngestLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-ingest"
+      RetentionInDays: 7
+  AggregateLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-aggregate"
+      RetentionInDays: 7
+
+  IngestFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: IngestLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-ingest"
+      Runtime: python3.13
+      Handler: ingest.handler
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt IngestRole.Arn
+      ReservedConcurrentExecutions: !If [LimitConcurrency, !Ref ReservedConcurrency, !Ref "AWS::NoValue"]
+      Code: {ZipFile: "def handler(event, context): return None"}
+      Environment:
+        Variables:
+          DATA_BUCKET: !Ref DataBucket
+          AGGREGATE_FUNCTION: !Ref AggregateFunction
+          RATE_TABLE: !Ref RateTable
+          HASH_SECRET: !Ref HashSecret
+          ORIGIN_SECRET: !Ref OriginSecret
+          POW_BITS: !Ref PowBits
+
+  AggregateFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: AggregateLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-aggregate"
+      Runtime: python3.13
+      Handler: aggregate.handler
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 180
+      Role: !GetAtt AggregateRole.Arn
+      ReservedConcurrentExecutions: 1
+      Code: {ZipFile: "def handler(event, context): return None"}
+      Environment:
+        Variables:
+          DATA_BUCKET: !Ref DataBucket
+          DEBOUNCE_SECONDS: "300"
+
+  # Spielt das Lambda-Paket aus dem Artefakt-Bucket ein (Paket liegt als latin-1-kodierter Text, weil der Upload
+  # über den Connector keine Binärdaten kennt). Aufruf: {"bucket","key","functions":[...]}
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${CodeBucket}/*"
+              - Effect: Allow
+                Action: lambda:UpdateFunctionCode
+                Resource: [!GetAtt IngestFunction.Arn, !GetAtt AggregateFunction.Arn]
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: "*"
+  DeployFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-deploy"
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 120
+      MemorySize: 256
+      Role: !GetAtt DeployRole.Arn
+      Code:
+        ZipFile: |
+          import hashlib
+          import boto3
+          def handler(event, context):
+              body = boto3.client("s3").get_object(Bucket=event["bucket"], Key=event["key"])["Body"].read()
+              data = body.decode("utf-8").encode("latin-1")
+              lam = boto3.client("lambda")
+              out = {"sha": hashlib.sha256(data).hexdigest()[:12]}
+              for name in event["functions"]:
+                  out[name] = lam.update_function_code(FunctionName=name, ZipFile=data)["CodeSha256"]
+              return out
+
+  IngestUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt IngestFunction.Arn
+      AuthType: NONE
+  IngestUrlInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IngestFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+  IngestUrlInvokeFunction:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref IngestFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  HourlyRule:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(1 hour)
+      Targets:
+        - {Id: aggregate, Arn: !GetAtt AggregateFunction.Arn, Input: '{"source":"schedule"}'}
+  HourlyPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AggregateFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt HourlyRule.Arn
+
+  # ---------- CloudFront ----------
+  S3Access:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-s3"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  IngestRequestPolicy:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub "${AWS::StackName}-ingest-headers"
+        CookiesConfig: {CookieBehavior: none}
+        QueryStringsConfig: {QueryStringBehavior: none}
+        HeadersConfig:     # Host bleibt draußen, sonst lehnt die Lambda-URL ab
+          HeaderBehavior: whitelist
+          Headers: [CloudFront-Viewer-Address, x-hems-pow]
+
+  DataCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub "${AWS::StackName}-data-30s"
+        MinTTL: 0
+        DefaultTTL: 30
+        MaxTTL: 60
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig: {HeaderBehavior: none}
+          QueryStringsConfig: {QueryStringBehavior: all}   # ?v=... umgeht den Cache nach einem Upload
+
+  DataHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "${AWS::StackName}-data-headers"
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowHeaders: {Items: ["*"]}
+          AccessControlAllowMethods: {Items: [GET, HEAD, OPTIONS]}
+          AccessControlAllowOrigins: {Items: [!Ref AllowedOrigin, !Ref AllowedOriginWww]}
+          OriginOverride: true
+        SecurityHeadersConfig:
+          ContentTypeOptions: {Override: true}
+          StrictTransportSecurity: {AccessControlMaxAgeSec: 31536000, Override: true}
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: HEMS-Vergleich API und öffentliche Daten
+        Aliases: [!Ref DomainName]
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: data
+            DomainName: !GetAtt DataBucket.RegionalDomainName
+            OriginPath: /public
+            OriginAccessControlId: !GetAtt S3Access.Id
+            S3OriginConfig: {OriginAccessIdentity: ""}
+          - Id: ingest
+            DomainName: !Select [2, !Split ["/", !GetAtt IngestUrl.FunctionUrl]]
+            OriginCustomHeaders:
+              - {HeaderName: x-origin-verify, HeaderValue: !Ref OriginSecret}
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: data
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          Compress: true
+          CachePolicyId: !Ref DataCachePolicy
+          ResponseHeadersPolicyId: !Ref DataHeaders
+        CacheBehaviors:
+          - PathPattern: /v1/*
+            TargetOriginId: ingest
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad          # CachingDisabled
+            OriginRequestPolicyId: !Ref IngestRequestPolicy
+
+  DnsA:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget: {HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt Distribution.DomainName}
+  DnsAAAA:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: AAAA
+      AliasTarget: {HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt Distribution.DomainName}
+
+  # ---------- Alarme: nur bei Fehlern ----------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasEmail
+    Properties:
+      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+  IngestErrors:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasEmail
+    Properties:
+      AlarmDescription: Ingest-Lambda meldet Fehler
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref IngestFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  AggregateErrors:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasEmail
+    Properties:
+      AlarmDescription: Aggregation meldet Fehler
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref AggregateFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  ApiBase:
+    Value: !Sub "https://${DomainName}"
+  DataBucketName:
+    Value: !Ref DataBucket
+  DistributionId:
+    Value: !Ref Distribution
+  IngestFunctionUrl:
+    Value: !GetAtt IngestUrl.FunctionUrl

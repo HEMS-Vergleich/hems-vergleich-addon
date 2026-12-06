@@ -1,0 +1,20 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: HEMS-Vergleich - Zertifikat für die API-Domain (muss in us-east-1 liegen, wegen CloudFront)
+Parameters:
+  DomainName:
+    Type: String
+    Default: api.hems-vergleich.org
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+Outputs:
+  CertificateArn:
+    Value: !Ref Certificate

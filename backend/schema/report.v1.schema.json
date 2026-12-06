@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.hems-vergleich.org/schema/report.v1.schema.json",
+  "title": "HEMS-Vergleich Report v1",
+  "description": "Ein Upload pro Installation. Enthält die Konfiguration (Geräteeigenschaften, gerundet) und Tageskennzahlen. Keine Zeitreihen, keine Sensor-IDs, keine Ortsangaben.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "installation_id",
+    "addon_version",
+    "rules_version",
+    "setup",
+    "days"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "installation_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "Zufällige ID, entsteht beim ersten Start des Add-ons. Kein Konto, kein Bezug zum Haushalt."
+    },
+    "addon_version": {
+      "type": "string",
+      "maxLength": 20
+    },
+    "rules_version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "RULES_VERSION des Add-ons. Tage mit unterschiedlicher Version werden getrennt behandelt."
+    },
+    "hems": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Gewähltes HEMS aus der Liste, leer wenn nicht gewählt."
+    },
+    "setup": {
+      "type": "object",
+      "required": [
+        "devices",
+        "tariff",
+        "feed_in"
+      ],
+      "properties": {
+        "devices": {
+          "type": "object",
+          "required": [
+            "pv",
+            "battery",
+            "hp",
+            "ev"
+          ],
+          "properties": {
+            "pv": {
+              "type": "boolean"
+            },
+            "battery": {
+              "type": "boolean"
+            },
+            "hp": {
+              "type": "boolean"
+            },
+            "ev": {
+              "type": "boolean"
+            },
+            "ev2": {
+              "type": "boolean",
+              "description": "Zweites E-Auto vorhanden (nur zusammen mit ev)."
+            }
+          },
+          "additionalProperties": false
+        },
+        "battery_kwh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "description": "Nutzbare Kapazität, Server rundet auf 0,5."
+        },
+        "ev_kwh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 500,
+          "description": "Batteriegröße, Server rundet auf 1."
+        },
+        "hp_max_kw": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "Maximale elektrische Leistung, Server rundet auf 0,5."
+        },
+        "hp_annual_kwh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 100000,
+          "description": "Jahresstrom der Wärmepumpe, Server rundet auf 100."
+        },
+        "tariff": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "fixed",
+                "dynamic",
+                "tiered"
+              ]
+            },
+            "fixed_ct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 200
+            },
+            "modul3": {
+              "type": "boolean"
+            },
+            "m3": {
+              "$ref": "#/$defs/tiers"
+            },
+            "tiers": {
+              "$ref": "#/$defs/tiers"
+            }
+          },
+          "additionalProperties": false
+        },
+        "feed_in": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "fixed",
+                "spot"
+              ]
+            },
+            "ct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": -50,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "time_zone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ev2_kwh": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 500,
+          "description": "Batteriegröße des zweiten Autos, Server rundet auf 1."
+        },
+        "wallboxes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "enum": [
+            1,
+            2,
+            null
+          ],
+          "description": "Anzahl Wallboxen für die Autos. 1 = die Autos laden nacheinander, 2 = gleichzeitig. Null ohne E-Auto."
+        }
+      },
+      "additionalProperties": false
+    },
+    "summary_7d": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "efficiency": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -500,
+          "maximum": 200
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "achieved_eur": {
+          "type": "number"
+        },
+        "potential_eur": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "days": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 35,
+      "items": {
+        "type": "object",
+        "required": [
+          "date",
+          "complete",
+          "kpi"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "coverage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "efficiency": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -500,
+            "maximum": 200
+          },
+          "kpi": {
+            "type": "object",
+            "required": [
+              "cost_actual",
+              "cost_optimum",
+              "cost_reference"
+            ],
+            "properties": {
+              "cost_actual": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "cost_optimum": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "cost_reference": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "consumption_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": -100,
+                "maximum": 5000
+              },
+              "import_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "export_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "pv_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "import_optimum_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "export_optimum_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "hp_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "ev_home_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "ev_external_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "ev2_home_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "ev2_external_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5000
+              }
+            },
+            "additionalProperties": false
+          },
+          "hp_model": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "mean_temperature": {
+                "type": "number",
+                "minimum": -60,
+                "maximum": 60
+              },
+              "degree_days_year": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "window": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "days": {
+          "enum": [
+            "all",
+            "week",
+            "weekend"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "tiers": {
+      "type": "object",
+      "properties": {
+        "quarters": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "ht_ct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 200
+        },
+        "st_ct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 200
+        },
+        "nt_ct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 200
+        },
+        "ht_windows": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/window"
+          }
+        },
+        "nt_windows": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/window"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
