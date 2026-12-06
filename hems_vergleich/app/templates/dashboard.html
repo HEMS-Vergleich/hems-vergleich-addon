@@ -18,6 +18,14 @@
   .legend i.line { height:0; width:20px; border-top:3px solid var(--chart-netz); border-radius:0; }
   .legend i.area { height:12px; width:20px; border-radius:2px; border-top:2px solid var(--chart-pv); background:color-mix(in srgb, var(--chart-pv) 22%, transparent); }
   details summary { cursor:pointer; font-weight:600; }
+  .teaser { display:grid; }
+  .teaser > * { grid-area:1 / 1; }
+  .teaser .blurred { filter:blur(7px); user-select:none; pointer-events:none; opacity:.8; }
+  .teaser .blurred .small { font:700 32px/40px var(--font-display); }
+  .teaser .over { align-self:center; justify-self:center; text-align:center; max-width:34em; padding:var(--space-4); background:color-mix(in srgb, var(--surface) 82%, transparent); border-radius:var(--radius-lg); }
+  .teaser .over p { margin:var(--space-2) 0 var(--space-3); }
+  a.cta { display:inline-block; padding:var(--space-2) var(--space-4); border-radius:var(--radius-md); background:var(--primary); color:var(--on-primary); font:500 14px/20px var(--font-sans); text-decoration:none; }
+  a.cta:hover { filter:brightness(1.08); }
 </style>
 
 <h1>Dashboard</h1>
@@ -282,12 +290,27 @@ function groupName(id) {
   return devices.split('-').map(d => DEVICE_NAMES[d]).join(', ') + (tariff ? ', ' + TARIFF_NAMES[tariff] : '');
 }
 
+// Ohne Teilen gibt es keinen Vergleich: unscharfer Platzhalter (keine echten Werte) und Weg zur Einstellung.
+function showCommunityTeaser(box) {
+  box.innerHTML = `<div class="teaser">
+    <div class="blurred" aria-hidden="true">
+      <div class="small">etwa 70 %</div>
+      <div class="hint">der 42 Vergleichssysteme (PV, Speicher, Wärmepumpe, E-Auto) liegen unter deiner Effizienz von 68 %. Median der Gruppe: 64 %, mittlere Hälfte 55 bis 73 %.</div>
+    </div>
+    <div class="over">
+      <strong>Deine Werte mit der Community vergleichen</strong>
+      <p class="hint">Platz, Vergleichsgruppe und Entwicklung gibt es nur im Austausch: Du teilst deine Kennzahlen anonym und siehst dafür, wie dein HEMS im Vergleich zu ähnlichen Haushalten abschneidet. Die Zahlen im Hintergrund sind ein Platzhalter.</p>
+      <a class="cta" href="config#community">Vergleich aktivieren</a>
+    </div>
+  </div>`;
+}
+
 async function loadCommunity() {
   try {
     const info = await (await fetch('api/community')).json();
     const box = $('community-body');
-    if (!info.share) { $('community').hidden = true; return; }
     $('community').hidden = false;
+    if (!info.share) { showCommunityTeaser(box); return; }
     if (info.last_error) { box.textContent = 'Senden fehlgeschlagen: ' + info.last_error; return; }
     if (!info.overview) { box.textContent = 'Der Vergleich erscheint nach dem ersten Senden.'; return; }
     const parts = [];

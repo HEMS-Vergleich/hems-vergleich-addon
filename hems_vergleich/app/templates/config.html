@@ -32,6 +32,7 @@
   button.secondary { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
   .actions { position:sticky; bottom:0; z-index:10; display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; padding:var(--space-3) 0; background:var(--bg); border-top:1px solid var(--border); }
   button:disabled { opacity:.5; cursor:not-allowed; }
+  #community:target { outline:2px solid var(--primary); outline-offset:3px; }
 </style>
 
 <h1>Konfiguration</h1>
@@ -479,6 +480,7 @@ function loadError(text) {
   $('load-error').hidden = false;
 }
 
-init().catch(error => loadError(error.message));
+init().then(() => { if (location.hash === '#community') $('community').scrollIntoView({ block: 'center' }); })
+  .catch(error => loadError(error.message));
 </script>
 {% endblock %}
