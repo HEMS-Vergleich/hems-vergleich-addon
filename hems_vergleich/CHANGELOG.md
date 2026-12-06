@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.3
+- Dashboard: aufklappbarer Abschnitt „Wie wir rechnen“ mit den Annahmen des Optimums, Hinweis zur Aussagekraft von 100 % und Quellen
+
 ## 0.4.2
 - Nach einer geänderten Einstellung rechnet das Add-on die letzten Tage automatisch im Hintergrund neu, die Effizienzzahl fehlt nicht mehr bis zum nächsten Stundenlauf; bis dahin zeigt das Dashboard „Wird neu berechnet“
 - Strompreis-Diagramm: Hinweis zur Achse entfernt

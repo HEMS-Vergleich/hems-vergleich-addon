@@ -69,7 +69,25 @@
       <div class="scroll"><table id="table"></table></div>
     </details>
   </div>
-  <p class="hint" id="assumptions"></p>
+  <div class="panel">
+    <details>
+      <summary>Wie wir rechnen</summary>
+      <p>Wir vergleichen deinen gemessenen Stromverbrauch mit einem theoretischen Optimum, in dem dein HEMS den Verbrauch in die günstigsten Stunden verlegt hätte. Dafür steht dein Heimspeicher zur Verfügung, wenn du einen hinterlegt hast.</p>
+      <ul>
+        <li><strong>Wärmepumpe:</strong> Sie läuft annahmegemäß zu 30 % durchgehend, die übrigen 70 % (Warmwasserbereitung und Heizung) können verlagert werden. Die gelieferte Wärme bleibt dabei gleich.</li>
+        <li><strong>Haushalt:</strong> Den Haushaltsverbrauch berechnen wir nach Standardlastprofil (BDEW H25). Er kann nicht verlagert werden.</li>
+        <li><strong>Auto:</strong> Im Optimum lädt es zu den günstigsten Zeiten, mit höchstens 11 kW, und erreicht am Tagesende denselben Ladestand wie in deiner Messung. Bei zwei Autos und einer Wallbox laden sie nacheinander, höchstens ein Wechsel pro Tag. Ladung unterwegs übernehmen wir aus deiner Messung.</li>
+        <li><strong>Speicher:</strong> Ein Speicher lädt und entlädt mit höchstens der halben Kapazität pro Stunde, mit 92 % Wirkungsgrad je Richtung. Am Tagesende hat er denselben Ladestand wie in deiner Messung.</li>
+        <li><strong>Einspeisung:</strong> Eingespeist wird nur Solarstrom, nie Strom aus dem Netz oder aus dem Speicher.</li>
+        <li><strong>Preise:</strong> Börsenpreis plus MwSt. sowie dein Tarif (Netzentgelte nach Modul 3 oder Stufentarif, wenn hinterlegt), dazu deine Einspeisevergütung.</li>
+        <li><strong>Ohne Optimierung</strong> heißt für alle gleich: Haushalt nach Standardlastprofil, Auto lädt von 18 bis 24 Uhr, Wärmepumpe gleichmäßig, Speicher maximiert den Eigenverbrauch.</li>
+        <li><strong>Effizienz:</strong> Dein Ergebnis liegt zwischen „ohne Optimierung“ (0 %) und dem Optimum (100 %). Der 7-Tage-Wert umfasst die letzten vollständigen Tage, gewichtet nach dem möglichen Gewinn.</li>
+      </ul>
+      <p class="hint" id="assumptions"></p>
+      <p><strong>Beachte:</strong> Das Optimum, also ein Effizienzgrad von 100 %, ist ein unter vereinfachten Bedingungen hergeleiteter Wert. Er berücksichtigt weder Komfortgrenzen noch die tatsächliche Steuerungs- und Leistungsfähigkeit deiner Geräte. Auch ein gutes HEMS kann also unter 100 % bleiben oder sie sogar übertreffen. Einen guten Eindruck von der Leistungsfähigkeit deines HEMS erhältst du im <a href="https://hems-vergleich.org" target="_blank" rel="noopener">Vergleich mit anderen Nutzern auf hems-vergleich.org</a>.</p>
+      <p class="hint"><strong>Quellen:</strong> Börsenpreise: Energy-Charts.info (Fraunhofer ISE), Daten von Bundesnetzagentur | SMARD.de, CC BY 4.0. Wetter und Klimadaten: Open-Meteo.com.</p>
+    </details>
+  </div>
 </div>
 
 <div class="panel" id="leaderboard" hidden>
@@ -78,7 +96,6 @@
   <svg id="leaderboard-chart" viewBox="0 0 300 60" width="100%" height="60" role="img" aria-label="Verlauf deiner Platzierung" hidden></svg>
 </div>
 
-<p class="notice">Börsenpreise: Energy-Charts.info (Fraunhofer ISE), Daten von Bundesnetzagentur | SMARD.de, CC BY 4.0. Wetter: Open-Meteo.com.</p>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -156,7 +173,7 @@ function render(week) {
   charts();
   table();
   const m = data.hp_model;
-  $('assumptions').textContent = 'Ohne Optimierung heißt, für alle gleich: Haushalt nach Standardlastprofil, Auto lädt von 18 bis 24 Uhr, Wärmepumpe gleichmäßig, Speicher maximiert den Eigenverbrauch. ' + (m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '');
+  $('assumptions').textContent = (m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '');
 }
 
 function niceStep(range) {
