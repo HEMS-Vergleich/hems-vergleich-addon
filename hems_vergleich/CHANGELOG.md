@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.4.0
+- Zweites E-Auto: eigene Batteriegröße und Ladestand-Sensor, Auswahl „ein oder zwei Wallboxen“ für die Optimierung (mit einer Wallbox laden die Autos nacheinander, höchstens ein Wechsel pro Tag)
+- Community-Vergleich (optional, standardmäßig aus): anonymes Teilen der Konfiguration und Tageskennzahlen, Vergleich mit ähnlichen Systemen, Sendevorschau mit genau den gesendeten Daten
+- Leaderboard unten im Dashboard: Platz in der Vergleichsgruppe und Entwicklung gegenüber früher
+- Missbrauchsschutz beim Senden (kleine Rechenaufgabe, Begrenzung pro Absender)
+
 ## 0.3.4
 - Berechnung läuft im Hintergrund mit Fortschrittsanzeige; kein „Failed to fetch“ mehr, wenn die Verbindung kurz abreißt
 

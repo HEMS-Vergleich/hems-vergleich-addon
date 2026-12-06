@@ -39,7 +39,7 @@ def now_ts():
 
 
 def fingerprint(settings):
-    relevant = {k: v for k, v in settings.items() if k not in ("installation_id", "hems")}
+    relevant = {k: v for k, v in settings.items() if k not in ("installation_id", "hems", "community")}
     return hashlib.sha1(json.dumps([RULES_VERSION, relevant], sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -140,6 +140,9 @@ def compute(day, settings=None):
         wanted.append(ids["battery_soc"])
     if devices["ev"]:
         wanted.append(ids["ev_soc"])
+    second_car = config.has_second_car(settings)
+    if second_car:
+        wanted.append(ids["ev2_soc"])
     wanted = sorted({w for w in wanted if w})
     history = ha.history(
         wanted,
@@ -220,8 +223,9 @@ def compute(day, settings=None):
                                       * 8760 / len(climate)),
         }
     # E-Auto
-    ev = None
+    ev = ev2 = None
     ev_home = [0.0] * done
+    ev2_home = [0.0] * done
     if devices["ev"]:
         points = history.get(ids["ev_soc"], [])
         cap = float(settings["ev_kwh"])
@@ -234,10 +238,22 @@ def compute(day, settings=None):
         ev_home = [kwh / DT for kwh in home]
         ev = {"kwh": cap, "start": first, "end": m.soc_at(points, min(end, now), cap),
               "drive": drive, "external": external, "away": away}
+        if second_car:
+            # Das zweite Auto bekommt, was das Haus nach dem ersten übrig hatte (je Zeitschritt)
+            points2 = history.get(ids["ev2_soc"], [])
+            cap2 = float(settings["ev2_kwh"])
+            first2 = m.soc_at(points2, start, cap2)
+            if first2 is None:
+                raise NoData("Der Ladestand-Sensor des zweiten E-Autos hat keine Werte.")
+            left = [max(0.0, a - h) for a, h in zip(available, home)]
+            home2, external2, drive2, away2 = m.ev_flows(points2, cap2, measured, left)
+            ev2_home = [kwh / DT for kwh in home2]
+            ev2 = {"kwh": cap2, "start": first2, "end": m.soc_at(points2, min(end, now), cap2),
+                   "drive": drive2, "external": external2, "away": away2}
 
     # Haushaltslast = alles, was weder verschiebbar noch erzeugt ist
-    load = [i - e + p + d - c - v for i, e, p, d, c, v in
-            zip(imports, exports, pv, bat_discharge, bat_charge, ev_home)]
+    load = [i - e + p + d - c - v - w for i, e, p, d, c, v, w in
+            zip(imports, exports, pv, bat_discharge, bat_charge, ev_home, ev2_home)]
     if hp:
         # Ohne Messwert der Wärmepumpe: Rest nach Modellbedarf als Standardlastprofil verteilen
         load, share = household.split(load, hp["demand_kw"][:done], hp["max_kw"], day_local[:done], DT)
@@ -253,6 +269,10 @@ def compute(day, settings=None):
         if ev:
             data["ev"] = dict(ev, drive=ev["drive"][:count], external=ev["external"][:count],
                               away=ev["away"][:count])
+        if ev2:
+            data["ev2"] = dict(ev2, drive=ev2["drive"][:count], external=ev2["external"][:count],
+                               away=ev2["away"][:count])
+            data["wallboxes"] = 2 if settings["two_wallboxes"] else 1
         if hp:
             data["hp"] = {"max_kw": hp["max_kw"], "heat": hp["heat"][:count], "cop": hp["cop"][:count],
                           "demand_kw": hp["demand_kw"][:count]}
@@ -267,7 +287,8 @@ def compute(day, settings=None):
     if battery:
         benchmark["battery"] = dict(battery)
     if ev:
-        benchmark["ev"] = {"home_kwh": sum(ev_home) * DT}
+        # Gleichmäßig von 18 bis 24 Uhr: Mit zwei Autos zählt die Summe, egal ob eine oder zwei Wallboxen
+        benchmark["ev"] = {"home_kwh": (sum(ev_home) + sum(ev2_home)) * DT}
     if hp:
         benchmark["hp"] = {"max_kw": hp["max_kw"], "demand_kw": hp["demand_kw"][:done]}
     base = optimizer.reference(benchmark)
@@ -297,12 +318,16 @@ def compute(day, settings=None):
         if ev:
             ahead["ev"] = {"kwh": ev["kwh"], "start": ev["end"], "end": ev["end"], "drive": [0.0] * rest,
                            "external": [0.0] * rest, "away": [False] * rest}
+        if ev2:
+            ahead["ev2"] = {"kwh": ev2["kwh"], "start": ev2["end"], "end": ev2["end"], "drive": [0.0] * rest,
+                            "external": [0.0] * rest, "away": [False] * rest}
+            ahead["wallboxes"] = 2 if settings["two_wallboxes"] else 1
         if hp:
             ahead["hp"] = {"max_kw": hp["max_kw"], "heat": hp["heat"][done:], "cop": hp["cop"][done:],
                            "demand_kw": hp["demand_kw"][done:]}
         later = optimizer.optimize(ahead)
         plan = {key: best[key] + later[key]
-                for key in ("import", "export", "battery_charge", "battery_discharge", "ev", "hp")}
+                for key in ("import", "export", "battery_charge", "battery_discharge", "ev", "ev2", "hp")}
 
     def energy(values):
         return sum(values) * DT
@@ -334,6 +359,8 @@ def compute(day, settings=None):
             "hp_kwh": round(energy(best["hp"]), 1) if hp else None,
             "ev_home_kwh": round(energy(ev_home), 1) if ev else None,
             "ev_external_kwh": round(sum(ev["external"]), 1) if ev else None,
+            "ev2_home_kwh": round(sum(ev2_home) * DT, 1) if ev2 else None,
+            "ev2_external_kwh": round(sum(ev2["external"]), 1) if ev2 else None,
         },
         "hp_model": model_info,
         "series": {
@@ -347,6 +374,7 @@ def compute(day, settings=None):
             "away": ev["away"] + [False] * (n - done) if ev else None,
             "opt_battery": pad([c - d for c, d in zip(plan["battery_charge"], plan["battery_discharge"])]) if battery else None,
             "opt_ev": pad(plan["ev"]) if ev else None,
+            "opt_ev2": pad(plan["ev2"]) if ev2 else None,
             "opt_hp": pad(plan["hp"]) if hp else None,
         },
     }

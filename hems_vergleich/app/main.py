@@ -1,7 +1,8 @@
 """HEMS-Vergleich Add-on: Dashboard und Konfiguration.
 
-Alles wird lokal gerechnet. Nach außen gehen nur Abfragen von Börsenpreisen (energy-charts.info)
-und Wetter (open-meteo.com, mit auf zwei Nachkommastellen gerundetem Standort).
+Alles wird lokal gerechnet. Nach außen gehen Abfragen von Börsenpreisen (energy-charts.info) und Wetter
+(open-meteo.com, mit auf zwei Nachkommastellen gerundetem Standort) sowie, nur nach Opt-in, die
+Kennzahlen an api.hems-vergleich.org (siehe community.py).
 """
 import json
 import os
@@ -11,6 +12,7 @@ from datetime import date
 import requests
 from flask import Flask, jsonify, render_template, request
 
+import community
 import engine
 import ha
 import settings as config
@@ -110,6 +112,42 @@ def api_compute_status():
     return jsonify(job)
 
 
+@app.get("/api/community")
+def api_community():
+    return jsonify(community.status())
+
+
+@app.get("/api/community/preview")
+def api_community_preview():
+    """Genau der Inhalt, der gesendet würde (ohne Absenden)."""
+    try:
+        info = ha.config()
+        payload = community.build_payload(config.load(), info, engine.today(ZoneInfo(info["time_zone"])))
+    except community.Failed as error:
+        return jsonify({"error": str(error)}), 409
+    return jsonify(payload)
+
+
+@app.post("/api/community/push")
+def api_community_push():
+    if not config.load()["community"]["share"]:
+        return jsonify({"error": "Teilen ist nicht aktiviert."}), 400
+    try:
+        community.push()
+    except community.Failed as error:
+        return jsonify({"error": str(error)}), 502
+    return jsonify(community.status())
+
+
+@app.post("/api/community/delete")
+def api_community_delete():
+    try:
+        community.delete_remote()
+    except community.Failed as error:
+        return jsonify({"error": str(error)}), 502
+    return jsonify({"ok": True, "installation_id": config.load()["installation_id"]})
+
+
 @app.get("/api/day")
 def api_day():
     try:
@@ -129,4 +167,5 @@ def api_day():
 
 if __name__ == "__main__":
     threading.Thread(target=engine.scheduler, daemon=True).start()
+    threading.Thread(target=community.scheduler, daemon=True).start()
     app.run(host="0.0.0.0", port=PORT, threaded=True)

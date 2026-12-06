@@ -30,6 +30,11 @@
 </div>
 <div id="note" class="alert info" hidden></div>
 
+<div class="panel" id="community" hidden>
+  <h2>Community-Vergleich</h2>
+  <div id="community-body"></div>
+</div>
+
 <div id="content" hidden>
   <div class="panel hero">
     <div>
@@ -66,6 +71,12 @@
     </details>
   </div>
   <p class="hint" id="assumptions"></p>
+</div>
+
+<div class="panel" id="leaderboard" hidden>
+  <h2>Leaderboard</h2>
+  <div id="leaderboard-body"></div>
+  <svg id="leaderboard-chart" viewBox="0 0 300 60" width="100%" height="60" role="img" aria-label="Verlauf deiner Platzierung" hidden></svg>
 </div>
 
 <p class="notice">Börsenpreise: Energy-Charts.info (Fraunhofer ISE), Daten von Bundesnetzagentur | SMARD.de, CC BY 4.0. Wetter: Open-Meteo.com.</p>
@@ -134,7 +145,7 @@ function render(week) {
     card('Stromkosten', `${de(k.cost_actual, 2)} €`, 'gemessen, Bezug minus Einspeiseerlös'),
     card('Optimum', `${de(k.cost_optimum, 2)} €`, `Abstand ${de(k.cost_actual - k.cost_optimum, 2)} €`),
     card('Ohne Optimierung', `${de(k.cost_reference, 2)} €`, `gespart: ${de(k.cost_reference - k.cost_actual, 2)} €`),
-    card('Verbrauch', `${de(k.consumption_kwh)} kWh`, [k.hp_kwh != null ? `Wärmepumpe ${de(k.hp_kwh)}` : '', k.ev_home_kwh != null ? `Auto zuhause ${de(k.ev_home_kwh)}` : '', k.ev_external_kwh ? `extern geladen ${de(k.ev_external_kwh)}` : ''].filter(Boolean).join(' · ')),
+    card('Verbrauch', `${de(k.consumption_kwh)} kWh`, [k.hp_kwh != null ? `Wärmepumpe ${de(k.hp_kwh)}` : '', k.ev_home_kwh != null ? `Auto zuhause ${de(k.ev_home_kwh)}` : '', k.ev_external_kwh ? `extern geladen ${de(k.ev_external_kwh)}` : '', k.ev2_home_kwh != null ? `Auto 2 zuhause ${de(k.ev2_home_kwh)}` : '', k.ev2_external_kwh ? `Auto 2 extern ${de(k.ev2_external_kwh)}` : ''].filter(Boolean).join(' · ')),
     card('Netzbezug', `${de(k.import_kwh)} kWh`, `Optimum: ${de(k.import_optimum_kwh)} kWh`),
     card('Einspeisung', `${de(k.export_kwh)} kWh`, `Optimum: ${de(k.export_optimum_kwh)} kWh`),
     k.pv_kwh != null ? card('PV-Erzeugung', `${de(k.pv_kwh)} kWh`) : ''
@@ -216,7 +227,7 @@ function charts() {
 function table() {
   const s = data.series;
   const columns = [['Gemessen kW', s.actual], ['Optimum kW', s.optimum], ['Preis ct', s.price.map(v => v * 100)],
-    ['Speicher kW', s.opt_battery], ['Auto kW', s.opt_ev], ['Wärmepumpe kW', s.opt_hp]].filter(c => c[1]);
+    ['Speicher kW', s.opt_battery], ['Auto kW', s.opt_ev], ['Auto 2 kW', s.opt_ev2], ['Wärmepumpe kW', s.opt_hp]].filter(c => c[1]);
   const hours = new Map();
   s.time.forEach((ts, i) => {
     const label = new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', timeZone: data.time_zone });
@@ -239,5 +250,63 @@ $('date').onchange = () => $('date').value && load($('date').value);
 let resize;
 window.addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(charts, 150); });
 load('');
+
+const DEVICE_NAMES = { pv: 'PV', bat: 'Speicher', hp: 'Wärmepumpe', ev: 'E-Auto' };
+const TARIFF_NAMES = { fixed: 'Festpreis', dynamic: 'dynamischer Tarif', tiered: 'Stufentarif' };
+function groupName(id) {
+  if (id === 'all') return 'alle Teilnehmer';
+  const [devices, tariff] = id.split('__');
+  return devices.split('-').map(d => DEVICE_NAMES[d]).join(', ') + (tariff ? ', ' + TARIFF_NAMES[tariff] : '');
+}
+
+async function loadCommunity() {
+  try {
+    const info = await (await fetch('api/community')).json();
+    const box = $('community-body');
+    if (!info.share) { $('community').hidden = true; return; }
+    $('community').hidden = false;
+    if (info.last_error) { box.textContent = 'Senden fehlgeschlagen: ' + info.last_error; return; }
+    if (!info.overview) { box.textContent = 'Der Vergleich erscheint nach dem ersten Senden.'; return; }
+    const parts = [];
+    const peer = info.peer;
+    if (peer && peer.rank != null) {
+      const rank = Math.round(peer.rank);
+      parts.push(`<div class="small">${rank < 10 ? 'unter 10' : rank > 90 ? 'über 90' : 'etwa ' + rank} %</div>
+        <div class="hint">der ${peer.n} Vergleichssysteme (${groupName(peer.class)}) liegen unter deiner Effizienz von ${de(peer.own, 0)} %. Median der Gruppe: ${de(peer.q[9], 0)} %, mittlere Hälfte ${de(peer.q[4], 0)} bis ${de(peer.q[14], 0)} %.</div>`);
+    } else if (peer) {
+      parts.push('<div class="hint">Für deine Effizienz der letzten 7 Tage liegt noch kein Wert vor.</div>');
+    } else {
+      parts.push('<div class="hint">Noch zu wenige vergleichbare Systeme. Eine Gruppe wird ab 5 Teilnehmern angezeigt.</div>');
+    }
+    const o = info.overview;
+    parts.push(`<p class="hint">${o.contributing} von ${o.installations} Installationen sind in der Auswertung (letzte ${o.window_days} Tage)${o.efficiency ? `, Median ${de(o.efficiency.p50, 0)} %` : ''}.${info.stale ? ' Die Auswertung wird gerade aktualisiert.' : ''}</p>`);
+    box.innerHTML = parts.join('');
+    showLeaderboard(info.ranking);
+  } catch { $('community').hidden = true; }
+}
+
+function showLeaderboard(ranking) {
+  const panel = $('leaderboard');
+  const trend = ranking && ranking.trend;
+  if (!trend) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const now = trend.latest;
+  let change = 'Noch keine Vergleichsdaten für die Entwicklung.';
+  if (trend.change != null) {
+    const d = trend.change;
+    change = d === 0 ? `Unverändert seit ${trend.since.split('-').reverse().join('.')}.`
+      : `${d > 0 ? '▲ +' : '▼ '}${d} Prozentpunkte seit ${trend.since.split('-').reverse().join('.')}.`;
+  }
+  $('leaderboard-body').innerHTML = `<div class="small">Platz ${now.rank} von ${now.n}</div>
+    <div class="hint">Effizienz der letzten 7 Tage ${de(now.efficiency, 0)} % in der Gruppe „${groupName(now.class)}“. Du liegst vor ${now.percentile} % der Gruppe. ${change}</div>`;
+  const points = ranking.history.filter(h => h.class === now.class);
+  const svg = $('leaderboard-chart');
+  if (points.length < 2) { svg.hidden = true; return; }
+  svg.hidden = false;
+  const step = 300 / (points.length - 1);
+  const path = points.map((h, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${(56 - h.percentile * 0.52).toFixed(1)}`).join(' ');
+  svg.innerHTML = `<path d="${path}" fill="none" stroke="currentColor" stroke-width="2"/>`;
+}
+loadCommunity();
 </script>
 {% endblock %}

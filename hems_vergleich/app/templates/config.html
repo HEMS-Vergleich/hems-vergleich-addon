@@ -93,6 +93,15 @@
   <label>Ladestand des Autos (%) *</label>
   <div data-sensor="ev_soc" data-label="Ladestand E-Auto"></div>
   <p class="hint">Annahmen: Laden mit bis zu 11 kW, 93 % Wirkungsgrad. Sinkt der Ladestand deutlich, gilt das Auto als unterwegs. Schnellladen unterwegs wird erkannt und nicht deinem HEMS angerechnet.</p>
+  <label class="check"><input type="checkbox" data-key="devices.ev2"> Ich habe ein zweites E-Auto</label>
+  <div id="ev2-block" hidden>
+    <label for="ev2-kwh">Batteriegröße des zweiten Autos in kWh *</label>
+    <input id="ev2-kwh" type="number" step="0.1" min="0" data-key="ev2_kwh">
+    <label>Ladestand des zweiten Autos (%) *</label>
+    <div data-sensor="ev2_soc" data-label="Ladestand zweites E-Auto"></div>
+    <label class="check"><input type="checkbox" data-key="two_wallboxes"> Ich habe zwei Wallboxen (beide Autos können gleichzeitig laden)</label>
+    <p class="hint">Mit nur einer Wallbox plant die Optimierung, dass die Autos nacheinander laden – höchstens ein Wechsel pro Tag.</p>
+  </div>
 </div>
 
 <div class="panel">
@@ -140,7 +149,21 @@
   </div>
 </div>
 
-<p class="notice">Alles bleibt in deinem Home Assistant. Zufällige Installations-ID: <code id="iid"></code></p>
+<div class="panel" id="community">
+  <h2>Mit der Community vergleichen (optional)</h2>
+  <label class="check"><input type="checkbox" data-key="community.share"> Meine Kennzahlen anonym teilen</label>
+  <p class="hint"><strong>Was gesendet wird:</strong> deine Gerätekonfiguration (Geräte, Größen auf halbe kWh bzw. kW gerundet, Tarifart und Preise, HEMS), die Tageskennzahlen der letzten Tage (Kosten, Energiemengen, Effizienz) und eine zufällige Installations-ID. Das passiert etwa einmal täglich.</p>
+  <p class="hint"><strong>Was nicht gesendet wird:</strong> Sensor-IDs, Messreihen, Name, Adresse, Standort. Deine IP-Adresse wird nicht gespeichert; sie wird nur kurzzeitig als Einweg-Hash für die Missbrauchsabwehr verwendet.</p>
+  <p class="hint"><strong>Anonym heißt hier pseudonym:</strong> Es gibt keinen Namen und keine Kontodaten, aber eine zufällige ID, damit dein Datensatz bei jedem Senden aktualisiert statt dupliziert wird. „Meine Daten löschen“ entfernt ihn vom Server und vergibt eine neue ID. Veröffentlicht werden nur Gruppenwerte ab 5 Teilnehmern. Format: <a href="https://api.hems-vergleich.org/schema/report.v1.schema.json" target="_blank" rel="noopener">report.v1.schema.json</a>.</p>
+  <details id="preview"><summary>Sendevorschau: genau diese Daten würden gesendet</summary><pre id="preview-text" style="white-space:pre-wrap;max-height:20em;overflow:auto"></pre></details>
+  <div class="inline">
+    <button type="button" class="secondary" id="push">Jetzt senden</button>
+    <button type="button" class="secondary" id="erase">Meine Daten löschen</button>
+  </div>
+  <p class="hint" id="community-status" role="status"></p>
+</div>
+
+<p class="notice">Alles bleibt in deinem Home Assistant, solange du nichts teilst. Zufällige Installations-ID: <code id="iid"></code></p>
 
 <div class="actions">
   <button type="button" id="compute">Berechnung anstoßen</button>
@@ -159,6 +182,7 @@ const SENSORS = {
   grid_export: { kind: 'power', words: ['einspeis', 'export', 'feed_in', 'feedin', 'to_grid'], not: ['bezug', 'import', 'batter', 'wallbox'] },
   pv_power: { kind: 'power', words: ['pv', 'solar', 'photovolta', 'erzeug', 'generation', 'production', 'inverter', 'wechselrichter'], not: ['batter', 'grid', 'netz', 'forecast', 'prognose'] },
   battery_soc: { kind: 'soc', words: ['speicher', 'batter', 'akku', 'storage', 'soc', 'state_of_charge', 'state_of_energy'], not: ['phone', 'handy', 'tablet', 'remote', 'sensor_battery', 'vehicle', 'car', 'tesla', 'auto'] },
+  ev2_soc: { kind: 'soc', words: ['ev', 'car', 'auto', 'vehicle', 'fahrzeug', 'ladestand', 'charge_level', 'soc'], not: ['phone', 'handy', 'tablet', 'remote', 'speicher', 'storage', 'wechselrichter'] },
   ev_soc: { kind: 'soc', words: ['ev', 'car', 'auto', 'vehicle', 'fahrzeug', 'tesla', 'ladestand', 'charge_level', 'soc'], not: ['phone', 'handy', 'tablet', 'remote', 'speicher', 'storage', 'wechselrichter'] }
 };
 
@@ -249,9 +273,11 @@ function visibility() {
   all('[data-device]').forEach(b => b.setAttribute('aria-pressed', settings.devices[b.dataset.device]));
   all('[data-panel]').forEach(p => p.hidden = !settings.devices[p.dataset.panel]);
   all('[data-tariff]').forEach(p => p.hidden = p.dataset.tariff !== settings.tariff.type);
+  $('ev2-block').hidden = !settings.devices.ev2;
   $('m3').hidden = !settings.tariff.modul3;
   $('feed-ct').hidden = settings.feed_in.type !== 'fixed';
   $('invert-row').hidden = !!settings.entities.grid_export;
+  $('push').disabled = !settings.community.share;
 }
 
 function renderWindows(box) {
@@ -330,6 +356,7 @@ async function init() {
   });
   bind();
   visibility();
+  communityStatus();
   $('compute').disabled = missing.length > 0;
 
   fetch('api/hems').then(r => r.json()).then(data => combos.hems.setItems([
@@ -345,6 +372,48 @@ async function init() {
   // Läuft noch eine Berechnung (z. B. nach Neuladen der Seite), weiter anzeigen.
   getJson('api/compute').then(job => { if (job.running) compute(false); }).catch(() => {});
 }
+
+function communityMessage(info) {
+  if (info.last_error) return '× ' + info.last_error;
+  if (!info.last_push) return settings.community.share ? 'Noch nicht gesendet. Das passiert automatisch innerhalb weniger Minuten.' : '';
+  const when = new Date(info.last_push * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  return `Zuletzt gesendet: ${when}, ${info.sent_days} Tage.` + (info.stats_error ? ' ' + info.stats_error : '');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const box = $('preview');
+  if (box) box.ontoggle = async () => {
+    if (!box.open) return;
+    try { $('preview-text').textContent = JSON.stringify(await getJson('api/community/preview'), null, 1); }
+    catch (error) { $('preview-text').textContent = '× ' + error.message; }
+  };
+});
+
+async function communityStatus() {
+  try { $('community-status').textContent = communityMessage(await getJson('api/community')); } catch (error) { $('community-status').textContent = '× ' + error.message; }
+}
+
+$('push').onclick = async () => {
+  $('push').disabled = true;
+  $('community-status').textContent = 'Sendet …';
+  await queue;
+  try { $('community-status').textContent = communityMessage(await getJson('api/community/push', { method: 'POST' })); }
+  catch (error) { $('community-status').textContent = '× ' + error.message; }
+  visibility();
+};
+
+$('erase').onclick = async () => {
+  if (!confirm('Alle auf dem Server gespeicherten Daten dieser Installation löschen und das Teilen beenden? Es wird eine neue Installations-ID vergeben.')) return;
+  try {
+    const result = await getJson('api/community/delete', { method: 'POST' });
+    settings.community.share = false;
+    settings.installation_id = result.installation_id;
+    $('iid').textContent = result.installation_id;
+    document.querySelector('[data-key="community.share"]').checked = false;
+    visibility();
+    $('community-status').textContent = 'Gelöscht. Es werden keine Daten mehr gesendet.';
+  } catch (error) { $('community-status').textContent = '× ' + error.message; }
+};
 
 const OFFLINE = 'Keine Verbindung zum Add-on. Bitte die Seite neu laden.';
 const sleep = ms => new Promise(r => setTimeout(r, ms));

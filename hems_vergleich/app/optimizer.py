@@ -50,16 +50,21 @@ class Problem:
 
 
 def optimize(day):
-    """day: dt, buy, sell, load, pv und optional battery, ev, hp (siehe engine.py)."""
+    """day: dt, buy, sell, load, pv und optional battery, ev, ev2, wallboxes, hp (siehe engine.py).
+
+    Zwei Autos: Mit zwei Wallboxen laden beide unabhängig. Mit einer Wallbox hängt je Zeitschritt höchstens
+    ein Auto am Kabel, und es gibt höchstens zwei Ladevorgänge am Tag (also einen Wechsel des Autos)."""
     dt, n = day["dt"], len(day["buy"])
-    battery, ev, hp = day.get("battery"), day.get("ev"), day.get("hp")
+    battery, hp = day.get("battery"), day.get("hp")
+    cars = [c for c in (day.get("ev"), day.get("ev2")) if c]
+    shared_box = len(cars) == 2 and day.get("wallboxes", 2) == 1
     p = Problem()
-    imp, exp, pv, ch, dis, soc, evp, ev_soc, ext, low, hpp = ([] for _ in range(11))
+    imp, exp, pv, ch, dis, soc, low, hpp = ([] for _ in range(8))
+    ev = [{"soc": [p.var(c["start"], c["start"])], "power": [], "ext": [], "low": [], "plug": [], "start": []}
+          for c in cars]
     if battery:
         cap, power = battery["kwh"], battery["kwh"] * BATTERY_C_RATE
         soc.append(p.var(battery["start"], battery["start"]))
-    if ev:
-        ev_soc.append(p.var(ev["start"], ev["start"]))
     if hp:
         possible = sum(hp["cop"]) * hp["max_kw"] * dt
         demand = min(sum(hp["heat"]), possible)
@@ -91,24 +96,37 @@ def optimize(day):
                 z = p.var(0, 1, integer=True)
                 p.add([(ch[t], 1), (z, -power)], high=0)
                 p.add([(dis[t], 1), (z, power)], high=power)
-        if ev:
-            evp.append(p.var(0, 0 if ev["away"][t] else EV_MAX_KW, 1e-6 * t / n))
-            ev_soc.append(p.var(0, max(ev["kwh"], ev["start"])))
-            ext.append(p.var(0, max(0.0, ev["external"][t])))   # Ladung unterwegs, extern bezahlt
-            low.append(p.var(0, np.inf, PENALTY))               # Notventil, falls Fahrt sonst unmöglich
-            p.add([(ev_soc[t + 1], 1), (ev_soc[t], -1), (evp[t], -EV_ETA * dt), (ext[t], -1), (low[t], -1)],
-                  -ev["drive"][t], -ev["drive"][t])
-            balance.append((evp[t], -1))
+        for car, v in zip(cars, ev):
+            v["power"].append(p.var(0, 0 if car["away"][t] else EV_MAX_KW, 1e-6 * t / n))
+            v["soc"].append(p.var(0, max(car["kwh"], car["start"])))
+            v["ext"].append(p.var(0, max(0.0, car["external"][t])))   # Ladung unterwegs, extern bezahlt
+            v["low"].append(p.var(0, np.inf, PENALTY))                # Notventil, falls Fahrt sonst unmöglich
+            p.add([(v["soc"][t + 1], 1), (v["soc"][t], -1), (v["power"][t], -EV_ETA * dt),
+                   (v["ext"][t], -1), (v["low"][t], -1)], -car["drive"][t], -car["drive"][t])
+            balance.append((v["power"][t], -1))
+            if shared_box:
+                plug = p.var(0, 1, integer=True)             # dieses Auto hängt an der einzigen Wallbox
+                v["plug"].append(plug)
+                p.add([(v["power"][t], 1), (plug, -EV_MAX_KW)], high=0)
+                first = p.var(0, 1)                          # Beginn eines Ladevorgangs (0 -> 1)
+                v["start"].append(first)
+                before = [(v["plug"][t - 1], 1)] if t else []
+                p.add([(first, 1), (plug, -1)] + before, low=0)
+        if shared_box:
+            p.add([(v["plug"][t], 1) for v in ev], high=1)
         if hp:
             hpp.append(p.var(base, hp["max_kw"], 1e-6 * t / n))
             balance.append((hpp[t], -1))
         p.add(balance, load, load)
+    if shared_box:
+        # höchstens zwei Ladevorgänge am Tag: ein Auto, dann (nach dem Umstecken) das andere
+        p.add([(s, 1) for v in ev for s in v["start"]], high=2)
     if battery:
         short = p.var(0, np.inf, PENALTY)
         p.add([(soc[n], 1), (short, 1)], low=battery["end"])
-    if ev:
+    for car, v in zip(cars, ev):
         short = p.var(0, np.inf, PENALTY)
-        p.add([(ev_soc[n], 1), (short, 1)], low=ev["end"])
+        p.add([(v["soc"][n], 1), (short, 1)], low=car["end"])
     if hp:
         # gleiche Wärmemenge wie im Referenzbetrieb, verteilt auf die günstigsten Zeitschritte
         p.add([(hpp[t], hp["cop"][t] * dt) for t in range(n)], demand, demand)
@@ -119,8 +137,10 @@ def optimize(day):
 
     result = {
         "import": take(imp), "export": take(exp), "battery_charge": take(ch), "battery_discharge": take(dis),
-        "ev": take(evp), "hp": take(hpp),
-        "battery_soc": [float(x[i]) for i in soc], "ev_soc": [float(x[i]) for i in ev_soc],
+        "ev": take(ev[0]["power"] if ev else None), "ev2": take(ev[1]["power"] if len(ev) > 1 else None),
+        "hp": take(hpp),
+        "battery_soc": [float(x[i]) for i in soc], "ev_soc": [float(x[i]) for i in ev[0]["soc"]] if ev else [],
+        "ev2_soc": [float(x[i]) for i in ev[1]["soc"]] if len(ev) > 1 else [],
     }
     result["cost"] = cost(day, result["import"], result["export"])
     return result

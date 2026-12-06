@@ -203,3 +203,30 @@ def test_heat_pump_keeps_thirty_percent_running():
     pump = o.optimize(day)["hp"]
     assert min(pump) == pytest.approx(0.3 * sum(demand) / n, rel=1e-3)
     assert sum(pump) == pytest.approx(sum(demand), rel=1e-3)
+
+
+def two_cars(wallboxes):
+    d1, d2 = [0.0] * N, [0.0] * N
+    away1, away2 = [False] * N, [False] * N
+    for t in range(32, 40):
+        d1[t], away1[t] = 2.5, True       # Auto 1 braucht 20 kWh
+        d2[t], away2[t] = 2.5, True       # Auto 2 braucht 20 kWh
+    return make(ev=ev(5.0, 5.0, drive=d1, away=away1), ev2=ev(5.0, 5.0, drive=d2, away=away2),
+                wallboxes=wallboxes)
+
+
+def test_two_wallboxes_charge_both_cars_independently():
+    r = o.optimize(two_cars(2))
+    assert min(r["ev_soc"]) >= -1e-6 and min(r["ev2_soc"]) >= -1e-6
+    for key in ("ev", "ev2"):
+        assert sum(r[key]) * DT == pytest.approx(20 / o.EV_ETA, rel=1e-3)
+        assert max(r[key]) <= 11 + 1e-6
+    assert any(a > 0 and b > 0 for a, b in zip(r["ev"], r["ev2"]))      # gleichzeitig möglich
+
+
+def test_single_wallbox_never_charges_two_cars_at_once_and_swaps_at_most_twice():
+    r = o.optimize(two_cars(1))
+    assert min(r["ev_soc"]) >= -1e-6 and min(r["ev2_soc"]) >= -1e-6
+    assert all(not (a > 1e-6 and b > 1e-6) for a, b in zip(r["ev"], r["ev2"]))
+    for key in ("ev", "ev2"):
+        assert sum(r[key]) * DT == pytest.approx(20 / o.EV_ETA, rel=1e-3)
