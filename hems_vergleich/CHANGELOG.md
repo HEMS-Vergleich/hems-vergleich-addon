@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.7
+- Fehler behoben: Die Sendevorschau in der Konfiguration zeigte „Keine Verbindung zum Add-on“, weil im Add-on ein Import fehlte
+- „Meine Daten löschen“ aus der Konfiguration entfernt
+
 ## 0.4.6
 - Wärmepumpe: Nur 50 % des Tagesstroms gelten als verschiebbar (bisher 70 %), 50 % laufen gleichmäßig durch. Die Effizienzwerte der letzten Tage werden dadurch neu berechnet und fallen meist höher aus
 

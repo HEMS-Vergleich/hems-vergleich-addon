@@ -209,3 +209,13 @@ def test_rank_history_keeps_one_entry_per_day_and_reports_change():
     assert trend["latest"]["rank"] == 8 and trend["change"] == 20 and trend["since"] == "2026-11-29"
     community._remember_rank(state, None, date(2026, 12, 7))
     assert len(state["rank_history"]) == 2 and community.rank_trend([]) is None
+
+
+def test_preview_route_returns_payload(env, monkeypatch):
+    """Die Sendevorschau darf nicht mit einem Serverfehler enden (früher fehlte der ZoneInfo-Import)."""
+    import main
+    monkeypatch.setattr(main.ha, "config", lambda: INFO)
+    monkeypatch.setattr(main.engine, "today", lambda zone: TODAY)
+    reply = main.app.test_client().get("/api/community/preview")
+    assert reply.status_code == 200
+    jsonschema.validate(reply.get_json(), SCHEMA, format_checker=jsonschema.FormatChecker())

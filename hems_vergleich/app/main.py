@@ -7,6 +7,7 @@ Kennzahlen an api.hems-vergleich.org (siehe community.py).
 import json
 import os
 import threading
+from zoneinfo import ZoneInfo
 from datetime import date
 
 import requests
@@ -159,6 +160,8 @@ def api_community_preview():
         payload = community.build_payload(config.load(), info, engine.today(ZoneInfo(info["time_zone"])))
     except community.Failed as error:
         return jsonify({"error": str(error)}), 409
+    except requests.RequestException as error:
+        return jsonify({"error": f"Home Assistant nicht erreichbar: {error}"}), 502
     return jsonify(payload)
 
 
@@ -194,7 +197,6 @@ def api_day():
         day = date.fromisoformat(request.args.get("date", ""))
     except ValueError:
         try:
-            from zoneinfo import ZoneInfo
             day = engine.today(ZoneInfo(ha.config()["time_zone"]))
         except requests.RequestException as error:
             return jsonify({"error": f"Home Assistant nicht erreichbar: {error}"}), 502
