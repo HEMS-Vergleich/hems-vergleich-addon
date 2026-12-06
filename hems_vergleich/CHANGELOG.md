@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.9
+- Effizienz von heute: Hinweis jetzt schlicht „Vorläufig: 0:00 bis XX Uhr“
+- 7-Tage-Wert: Fehlt eine aktuelle Berechnung, startet das Add-on sie von selbst (höchstens alle 10 Minuten) und zeigt bis dahin „Wird neu berechnet“ statt eines irreführenden Hinweises
+
 ## 0.4.8
 - Konfiguration: Der Mauszeiger über „Sendevorschau“ wird zur Hand, die Zeile ist damit als klickbar erkennbar
 

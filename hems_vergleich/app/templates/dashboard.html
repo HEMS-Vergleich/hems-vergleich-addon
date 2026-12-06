@@ -147,7 +147,7 @@ function render(week) {
     .toLocaleDateString('de-DE', { day: 'numeric', month: 'long', timeZone: data.time_zone });
   const untilHour = Number(new Date((data.series.time[0] + data.measured_slots * 900) * 1000)
     .toLocaleTimeString('de-DE', { hour: '2-digit', hour12: false, timeZone: data.time_zone }));
-  let note = isToday ? `Vorläufig: 0:00 bis ${until} Uhr, noch nicht belastbar` : 'Einzeltage schwanken stärker als der 7-Tage-Wert.';
+  let note = isToday ? `Vorläufig: 0:00 bis ${until} Uhr` : 'Einzeltage schwanken stärker als der 7-Tage-Wert.';
   // Vor 16 Uhr deckt die Zahl nur einen kleinen Teil des Tages ab
   if (isToday && untilHour < 16) note += ` · ausgewertet: 0:00 bis ${until} Uhr, noch nicht belastbar`;
   if (data.efficiency == null) note = 'Kaum etwas zu optimieren (unter 5 ct Unterschied).';
@@ -159,7 +159,7 @@ function render(week) {
     ? `letzte ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich · 100 % = Optimum, 0 % = ohne Optimierung`
     : week.days ? 'In den letzten Tagen gab es kaum etwas zu optimieren.'
     : week.recomputing ? 'Wird neu berechnet … die Zahl erscheint in Kürze.'
-    : 'Noch kein vollständiger Tag berechnet. Die Berechnung läuft automatisch, sobald Messwerte vorliegen.';
+    : 'Noch kein vollständiger Tag berechnet. Es fehlen Messwerte oder Börsenpreise für die letzten Tage.';
   clearTimeout(retry);
   if (week.recomputing && !week.days) retry = setTimeout(() => load(current === latest ? '' : current), 10000);
 

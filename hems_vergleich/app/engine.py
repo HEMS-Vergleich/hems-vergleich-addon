@@ -405,8 +405,19 @@ def get(day, force=False):
             return None, note
 
 
+BUSY = {"count": 0}   # >0, solange irgendein Lauf (Knopf, Einstellungsänderung, Nachtlauf) rechnet
+
+
 def run_recent(days=7, force=False, progress=None):
     """Die letzten Tage inklusive heute. Rückgabe: Liste (Datum, ok, Hinweis)."""
+    BUSY["count"] += 1
+    try:
+        return _run_recent(days, force, progress)
+    finally:
+        BUSY["count"] -= 1
+
+
+def _run_recent(days, force, progress):
     zone = ZoneInfo(ha.config()["time_zone"])
     last = today(zone)
     report = []

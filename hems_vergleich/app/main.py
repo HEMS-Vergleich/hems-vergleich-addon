@@ -7,6 +7,7 @@ Kennzahlen an api.hems-vergleich.org (siehe community.py).
 import json
 import os
 import threading
+import time
 from zoneinfo import ZoneInfo
 from datetime import date
 
@@ -108,7 +109,7 @@ def start_job(force):
 # Nach einer geänderten Einstellung sind die gespeicherten Tage veraltet (anderer Fingerabdruck).
 # Dann rechnen wir sie von selbst neu, gebündelt, damit mehrere Eingaben nur einen Lauf auslösen.
 RECOMPUTE_DELAY = float(os.environ.get("RECOMPUTE_DELAY", "15"))
-_recompute = {"timer": None}
+_recompute = {"timer": None, "auto": 0.0}
 _recompute_lock = threading.Lock()
 
 
@@ -187,7 +188,14 @@ def api_community_delete():
 
 def week_summary():
     week = engine.summary()
-    week["recomputing"] = bool(job["running"] or _recompute["timer"])
+    week["recomputing"] = bool(job["running"] or _recompute["timer"] or engine.BUSY["count"])
+    if (not week["days"] and not week["recomputing"] and not config.missing(config.load())
+            and time.time() - _recompute["auto"] > 600):
+        # Nichts Aktuelles gespeichert und kein Lauf unterwegs: jetzt anstoßen, nicht erst im Stundentakt.
+        # Höchstens alle 10 Minuten, falls es wirklich an fehlenden Daten liegt.
+        _recompute["auto"] = time.time()
+        schedule_recompute()
+        week["recomputing"] = True
     return week
 
 
