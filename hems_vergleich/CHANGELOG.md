@@ -38,7 +38,7 @@
 - Strompreis-Diagramm: Hinweis zur Achse entfernt
 
 ## 0.4.1
-- Konfiguration: EMHASS ist jetzt unter „Häufig“ in der Auswahl des Energiemanagements wählbar; alle Einträge der Auswahl sind alphabetisch sortiert
+- Konfiguration: EMHASS ist jetzt unter „Häufig“ in der Auswahl des Energiemanagements wählbar; Eigenbau / DIY steht ganz oben, alle übrigen Einträge sind alphabetisch sortiert
 
 ## 0.4.0
 - Zweites E-Auto: eigene Batteriegröße und Ladestand-Sensor, Auswahl „ein oder zwei Wallboxen“ für die Optimierung (mit einer Wallbox laden die Autos nacheinander, höchstens ein Wechsel pro Tag)
