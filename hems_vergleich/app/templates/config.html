@@ -88,14 +88,13 @@
 
 <div class="panel device" data-panel="ev" style="--stripe:var(--chart-eauto)" hidden>
   <h2>E-Auto</h2>
-  <label for="ev-kwh">Batteriegröße in kWh *</label>
+  <label for="ev-kwh">Nutzbare Batteriegröße in kWh *</label>
   <input id="ev-kwh" type="number" step="0.1" min="0" data-key="ev_kwh">
   <label>Ladestand des Autos (%) *</label>
   <div data-sensor="ev_soc" data-label="Ladestand E-Auto"></div>
-  <p class="hint">Annahmen: Laden mit bis zu 11 kW, 93 % Wirkungsgrad. Sinkt der Ladestand deutlich, gilt das Auto als unterwegs. Schnellladen unterwegs wird erkannt und nicht deinem HEMS angerechnet.</p>
   <label class="check"><input type="checkbox" data-key="devices.ev2"> Ich habe ein zweites E-Auto</label>
   <div id="ev2-block" hidden>
-    <label for="ev2-kwh">Batteriegröße des zweiten Autos in kWh *</label>
+    <label for="ev2-kwh">Nutzbare Batteriegröße des zweiten Autos in kWh *</label>
     <input id="ev2-kwh" type="number" step="0.1" min="0" data-key="ev2_kwh">
     <label>Ladestand des zweiten Autos (%) *</label>
     <div data-sensor="ev2_soc" data-label="Ladestand zweites E-Auto"></div>

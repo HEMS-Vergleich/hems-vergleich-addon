@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.5
+- Konfiguration: Das Feld für die Autobatterie heißt jetzt „Nutzbare Batteriegröße“; die Annahmen zum Laden stehen unter „Wie wir rechnen“ im Dashboard
+
 ## 0.4.4
 - Effizienz von heute: Hinweis „0:00 bis XX Uhr, noch nicht belastbar“, damit klar ist, dass der Tag noch nicht vollständig ist
 
