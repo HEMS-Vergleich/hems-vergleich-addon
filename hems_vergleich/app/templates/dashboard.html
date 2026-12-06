@@ -145,7 +145,11 @@ function render(week) {
   const isToday = !data.complete;
   $('eff-label').textContent = isToday ? 'Heute' : new Date(data.series.time[0] * 1000)
     .toLocaleDateString('de-DE', { day: 'numeric', month: 'long', timeZone: data.time_zone });
-  let note = isToday ? `Vorläufig, Stand ${until} Uhr` : 'Einzeltage schwanken stärker als der 7-Tage-Wert.';
+  const untilHour = Number(new Date((data.series.time[0] + data.measured_slots * 900) * 1000)
+    .toLocaleTimeString('de-DE', { hour: '2-digit', hour12: false, timeZone: data.time_zone }));
+  let note = isToday ? `Vorläufig: 0:00 bis ${until} Uhr, noch nicht belastbar` : 'Einzeltage schwanken stärker als der 7-Tage-Wert.';
+  // Vor 16 Uhr deckt die Zahl nur einen kleinen Teil des Tages ab
+  if (isToday && untilHour < 16) note += ` · ausgewertet: 0:00 bis ${until} Uhr, noch nicht belastbar`;
   if (data.efficiency == null) note = 'Kaum etwas zu optimieren (unter 5 ct Unterschied).';
   else if (data.efficiency > 100) note += ' Über 100 %: Messwerte oder Annahmen passen nicht ganz zusammen.';
   else if (data.efficiency < 0) note += ' Unter 0 %: teurer als die Benchmark.';

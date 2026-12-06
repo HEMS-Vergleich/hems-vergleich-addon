@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.4
+- Effizienz von heute: Hinweis „0:00 bis XX Uhr, noch nicht belastbar“, damit klar ist, dass der Tag noch nicht vollständig ist
+
 ## 0.4.3
 - Dashboard: aufklappbarer Abschnitt „Wie wir rechnen“ mit den Annahmen des Optimums, Hinweis zur Aussagekraft von 100 % und Quellen
 
