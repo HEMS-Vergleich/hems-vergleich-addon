@@ -58,7 +58,6 @@
     </div>
     <div class="chart" id="chart-power"></div>
     <h2 style="margin-top:var(--space-4)">Strompreis</h2>
-    <p class="hint">Die Achse beginnt nicht bei 0.</p>
     <div class="chart" id="chart-price"></div>
   </div>
 
@@ -85,7 +84,7 @@
 const $ = id => document.getElementById(id);
 const de = (v, digits = 1) => v == null ? '–' : v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-let current = '', latest = '', request = 0, data = null;
+let current = '', latest = '', request = 0, data = null, retry = null;
 
 function shift(day, offset) {
   const d = new Date(day + 'T12:00:00');
@@ -138,7 +137,10 @@ function render(week) {
   $('week-note').textContent = week.efficiency != null
     ? `letzte ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich · 100 % = Optimum, 0 % = ohne Optimierung`
     : week.days ? 'In den letzten Tagen gab es kaum etwas zu optimieren.'
-    : 'Noch kein vollständiger Tag berechnet. In der Konfiguration „Berechnung anstoßen“.';
+    : week.recomputing ? 'Wird neu berechnet … die Zahl erscheint in Kürze.'
+    : 'Noch kein vollständiger Tag berechnet. Die Berechnung läuft automatisch, sobald Messwerte vorliegen.';
+  clearTimeout(retry);
+  if (week.recomputing && !week.days) retry = setTimeout(() => load(current === latest ? '' : current), 10000);
 
   const card = (label, value, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${sub || ''}</div></div>`;
   $('cards').innerHTML = [

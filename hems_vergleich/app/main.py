@@ -55,6 +55,7 @@ def api_set_settings():
     if not isinstance(incoming, dict):
         return jsonify({"error": "ungültige Daten"}), 400
     current = config.update(incoming)
+    schedule_recompute()
     return jsonify({"ok": True, "missing": config.missing(current)})
 
 
@@ -77,13 +78,13 @@ job = {"run": 0, "running": False, "done": 0, "total": 0, "ok": None, "error": N
 job_lock = threading.Lock()
 
 
-def compute_job():
+def compute_job(force=True):
     def progress(done, total):
         job.update(done=done, total=total)
 
     ok, error = False, None
     try:
-        report = engine.run_recent(days=7, force=True, progress=progress)
+        report = engine.run_recent(days=7, force=force, progress=progress)
         ok = any(item["ok"] for item in report)
         if not ok:
             error = report[-1]["note"] or "Keine Messwerte"
@@ -95,15 +96,48 @@ def compute_job():
     job.update(running=False, ok=ok, error=error)
 
 
+def start_job(force):
+    with job_lock:
+        if job["running"]:
+            return
+        job.update(run=job["run"] + 1, running=True, done=0, total=0, ok=None, error=None)
+        threading.Thread(target=compute_job, args=(force,), daemon=True).start()
+
+
+# Nach einer geänderten Einstellung sind die gespeicherten Tage veraltet (anderer Fingerabdruck).
+# Dann rechnen wir sie von selbst neu, gebündelt, damit mehrere Eingaben nur einen Lauf auslösen.
+RECOMPUTE_DELAY = float(os.environ.get("RECOMPUTE_DELAY", "15"))
+_recompute = {"timer": None}
+_recompute_lock = threading.Lock()
+
+
+def _recompute_now():
+    with _recompute_lock:
+        _recompute["timer"] = None
+    if config.missing(config.load()):
+        return
+    if job["running"]:
+        schedule_recompute()
+        return
+    start_job(force=False)
+
+
+def schedule_recompute():
+    with _recompute_lock:
+        if _recompute["timer"]:
+            _recompute["timer"].cancel()
+        timer = threading.Timer(RECOMPUTE_DELAY, _recompute_now)
+        timer.daemon = True
+        _recompute["timer"] = timer
+        timer.start()
+
+
 @app.post("/api/compute")
 def api_compute():
     gaps = config.missing(config.load())
     if gaps:
         return jsonify({"error": "Konfiguration unvollständig", "missing": gaps}), 400
-    with job_lock:
-        if not job["running"]:
-            job.update(run=job["run"] + 1, running=True, done=0, total=0, ok=None, error=None)
-            threading.Thread(target=compute_job, daemon=True).start()
+    start_job(force=True)
     return jsonify(job), 202
 
 
@@ -148,6 +182,12 @@ def api_community_delete():
     return jsonify({"ok": True, "installation_id": config.load()["installation_id"]})
 
 
+def week_summary():
+    week = engine.summary()
+    week["recomputing"] = bool(job["running"] or _recompute["timer"])
+    return week
+
+
 @app.get("/api/day")
 def api_day():
     try:
@@ -160,9 +200,9 @@ def api_day():
             return jsonify({"error": f"Home Assistant nicht erreichbar: {error}"}), 502
     if config.missing(config.load()):
         stored = engine.read(day)
-        return jsonify({"date": day.isoformat(), "data": stored, "note": None, "week": engine.summary()})
+        return jsonify({"date": day.isoformat(), "data": stored, "note": None, "week": week_summary()})
     data, note = engine.get(day)
-    return jsonify({"date": day.isoformat(), "data": data, "note": note, "week": engine.summary()})
+    return jsonify({"date": day.isoformat(), "data": data, "note": note, "week": week_summary()})
 
 
 if __name__ == "__main__":

@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.2
+- Nach einer geänderten Einstellung rechnet das Add-on die letzten Tage automatisch im Hintergrund neu, die Effizienzzahl fehlt nicht mehr bis zum nächsten Stundenlauf; bis dahin zeigt das Dashboard „Wird neu berechnet“
+- Strompreis-Diagramm: Hinweis zur Achse entfernt
+
 ## 0.4.1
 - Konfiguration: EMHASS ist jetzt unter „Häufig“ in der Auswahl des Energiemanagements wählbar; alle Einträge der Auswahl sind alphabetisch sortiert
 
