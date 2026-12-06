@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.11
+- Konfiguration: „(W oder kW)“ bei den Sensoren des Netzanschlusses entfernt
+
 ## 0.4.10
 - Konfiguration: Quellenhinweis unter der HEMS-Auswahl entfernt
 
