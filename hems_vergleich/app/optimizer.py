@@ -11,7 +11,7 @@ BATTERY_ETA = 0.92      # je Richtung, wie im Shyft-Optimierer
 BATTERY_C_RATE = 0.5    # Laden und Entladen mit 50 % der Kapazität
 EV_ETA = 0.93
 EV_MAX_KW = 11.0
-HP_MUST_RUN = 0.3       # Anteil des Wärmepumpenstroms, der gleichmäßig durchläuft
+HP_MUST_RUN = 0.5       # Anteil des Wärmepumpenstroms, der gleichmäßig durchläuft
 PENALTY = 100.0         # EUR je kWh verletzter Randbedingung (nur bei widersprüchlichen Messwerten)
 
 
@@ -68,7 +68,7 @@ def optimize(day):
     if hp:
         possible = sum(hp["cop"]) * hp["max_kw"] * dt
         demand = min(sum(hp["heat"]), possible)
-        # 30 % des Tagesbedarfs sind nicht verschiebbar und laufen als Grundlast durch
+        # 50 % des Tagesbedarfs sind nicht verschiebbar und laufen als Grundlast durch
         mean_kw = sum(min(hp["max_kw"], x) for x in hp["demand_kw"]) / n
         base = min(HP_MUST_RUN * mean_kw, hp["max_kw"], demand / (sum(hp["cop"]) * dt))
     # Obergrenze für den Netzanschluss (nur für die Entweder-oder-Bedingung)

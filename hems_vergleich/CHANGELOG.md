@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.6
+- Wärmepumpe: Nur 50 % des Tagesstroms gelten als verschiebbar (bisher 70 %), 50 % laufen gleichmäßig durch. Die Effizienzwerte der letzten Tage werden dadurch neu berechnet und fallen meist höher aus
+
 ## 0.4.5
 - Konfiguration: Das Feld für die Autobatterie heißt jetzt „Nutzbare Batteriegröße“; die Annahmen zum Laden stehen unter „Wie wir rechnen“ im Dashboard
 

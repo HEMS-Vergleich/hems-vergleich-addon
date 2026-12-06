@@ -44,8 +44,8 @@ def test_heat_pump_runs_at_full_power_in_cheapest_slots():
     r = o.optimize(day)
     check_balance(day, r)
     assert sum(r["hp"]) * DT == pytest.approx(24.0)          # 72 kWh Wärme bei COP 3
-    assert all(p == pytest.approx(3.0) for p in r["hp"][:24])  # günstigste 6 Stunden voll
-    assert max(r["hp"][68:80]) == pytest.approx(0.3)         # teure Stunden: nur die Grundlast
+    assert all(p == pytest.approx(3.0) for p in r["hp"][:19])  # günstigste Stunden voll (12 kWh über der Grundlast)
+    assert max(r["hp"][68:80]) == pytest.approx(0.5)         # teure Stunden: nur die Grundlast
     assert r["cost"] < o.reference(day)["cost"]
 
 
@@ -194,14 +194,14 @@ def test_heat_pump_timing_counts_without_own_sensor():
     assert expensive < 0
 
 
-def test_heat_pump_keeps_thirty_percent_running():
+def test_heat_pump_keeps_half_running():
     n, dt = 96, 0.25
     model = heatpump.calibrate(4300, [8.0] * 8760)
     heat, cop, demand = heatpump.day_profile(model, [2.0] * n, dt)
     day = {"dt": dt, "buy": [0.10] * 48 + [0.30] * 48, "sell": [0.0] * n, "load": [0.3] * n, "pv": [0.0] * n,
            "hp": {"max_kw": 3.0, "heat": heat, "cop": cop, "demand_kw": demand}}
     pump = o.optimize(day)["hp"]
-    assert min(pump) == pytest.approx(0.3 * sum(demand) / n, rel=1e-3)
+    assert min(pump) == pytest.approx(0.5 * sum(demand) / n, rel=1e-3)
     assert sum(pump) == pytest.approx(sum(demand), rel=1e-3)
 
 
