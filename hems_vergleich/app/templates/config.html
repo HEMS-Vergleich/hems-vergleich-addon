@@ -16,6 +16,13 @@
   .chips button[aria-pressed=true] { border:2px solid var(--primary); background:var(--surface-sunken); font-weight:600; }
   .chips button[aria-pressed=true]::before { content:"✓"; color:var(--primary); }
   .device { border-left:4px solid var(--stripe); }
+  .switch { display:flex; gap:var(--space-3); align-items:center; font-weight:600; cursor:pointer; margin-top:var(--space-3); }
+  .switch input { position:absolute; opacity:0; width:1px; height:1px; }
+  .switch .track { position:relative; flex:none; width:44px; height:24px; border-radius:12px; background:#b6bdc9; transition:background .15s; }
+  .switch .track::after { content:''; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:transform .15s; }
+  .switch input:checked + .track { background:#1f7a4d; }
+  .switch input:checked + .track::after { transform:translateX(20px); }
+  .switch input:focus-visible + .track { outline:2px solid #1b2a4a; outline-offset:2px; }
   .check { display:flex; gap:var(--space-2); align-items:center; font-weight:400; }
   .inline { display:flex; gap:var(--space-4); flex-wrap:wrap; }
   .windows { margin-top:var(--space-2); }
@@ -149,15 +156,12 @@
 </div>
 
 <div class="panel" id="community">
-  <h2>Mit der Community vergleichen (optional)</h2>
-  <label class="check"><input type="checkbox" data-key="community.share"> Meine Kennzahlen anonym teilen</label>
-  <p class="hint"><strong>Was gesendet wird:</strong> deine Gerätekonfiguration (Geräte, Größen auf halbe kWh bzw. kW gerundet, Tarifart und Preise, HEMS), die Tageskennzahlen der letzten Tage (Kosten, Energiemengen, Effizienz) und eine zufällige Installations-ID. Das passiert etwa einmal täglich.</p>
+  <h2>Mit der Community vergleichen</h2>
+  <p class="hint"><strong>Was gesendet wird:</strong> deine Gerätekonfiguration (Geräte, Größen auf halbe kWh bzw. kW gerundet, Tarifart und Preise, HEMS), die Tageskennzahlen der letzten Tage (Kosten, Energiemengen, Effizienz) und eine zufällige Installations-ID. Beim Einschalten wird sofort gesendet, danach einmal täglich.</p>
   <p class="hint"><strong>Was nicht gesendet wird:</strong> Sensor-IDs, Messreihen, Name, Adresse, Standort. Deine IP-Adresse wird nicht gespeichert; sie wird nur kurzzeitig als Einweg-Hash für die Missbrauchsabwehr verwendet.</p>
   <p class="hint"><strong>Anonym heißt hier pseudonym:</strong> Es gibt keinen Namen und keine Kontodaten, aber eine zufällige ID, damit dein Datensatz bei jedem Senden aktualisiert statt dupliziert wird. Veröffentlicht werden nur Gruppenwerte ab 5 Teilnehmern. Format: <a href="https://api.hems-vergleich.org/schema/report.v1.schema.json" target="_blank" rel="noopener">report.v1.schema.json</a>.</p>
   <details id="preview"><summary>Sendevorschau: genau diese Daten würden gesendet</summary><pre id="preview-text" style="white-space:pre-wrap;max-height:20em;overflow:auto"></pre></details>
-  <div class="inline">
-    <button type="button" class="secondary" id="push">Jetzt senden</button>
-  </div>
+  <label class="switch"><input type="checkbox" role="switch" id="share" data-key="community.share"><span class="track" aria-hidden="true"></span> Meine Kennzahlen anonym teilen</label>
   <p class="hint" id="community-status" role="status"></p>
 </div>
 
@@ -275,7 +279,6 @@ function visibility() {
   $('m3').hidden = !settings.tariff.modul3;
   $('feed-ct').hidden = settings.feed_in.type !== 'fixed';
   $('invert-row').hidden = !!settings.entities.grid_export;
-  $('push').disabled = !settings.community.share;
 }
 
 function renderWindows(box) {
@@ -391,14 +394,20 @@ async function communityStatus() {
   try { $('community-status').textContent = communityMessage(await getJson('api/community')); } catch (error) { $('community-status').textContent = '× ' + error.message; }
 }
 
-$('push').onclick = async () => {
-  $('push').disabled = true;
+async function sendNow() {
   $('community-status').textContent = 'Sendet …';
   await queue;
   try { $('community-status').textContent = communityMessage(await getJson('api/community/push', { method: 'POST' })); }
   catch (error) { $('community-status').textContent = '× ' + error.message; }
-  visibility();
-};
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Beim Einschalten sofort senden, danach macht das Add-on es einmal täglich von selbst.
+  $('share').addEventListener('change', () => {
+    if ($('share').checked) setTimeout(sendNow, 0);   // erst nach dem Speichern der Einstellung
+    else $('community-status').textContent = 'Es werden keine Daten mehr gesendet.';
+  });
+});
 
 const OFFLINE = 'Keine Verbindung zum Add-on. Bitte die Seite neu laden.';
 const sleep = ms => new Promise(r => setTimeout(r, ms));

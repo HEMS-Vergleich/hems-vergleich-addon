@@ -156,7 +156,7 @@ function render(week) {
   $('eff-note').textContent = note;
   $('week').textContent = week.efficiency == null ? '–' : `${de(week.efficiency, 0)} %`;
   $('week-note').textContent = week.efficiency != null
-    ? `letzte ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich · 100 % = Optimum, 0 % = ohne Optimierung`
+    ? `letzte ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich`
     : week.days ? 'In den letzten Tagen gab es kaum etwas zu optimieren.'
     : week.recomputing ? 'Wird neu berechnet … die Zahl erscheint in Kürze.'
     : 'Noch kein vollständiger Tag berechnet. Es fehlen Messwerte oder Börsenpreise für die letzten Tage.';
