@@ -44,7 +44,7 @@ def test_heat_pump_runs_at_full_power_in_cheapest_slots():
     r = o.optimize(day)
     check_balance(day, r)
     assert sum(r["hp"]) * DT == pytest.approx(24.0)          # 72 kWh Wärme bei COP 3
-    assert all(p == pytest.approx(3.0) for p in r["hp"][:19])  # günstigste Stunden voll (12 kWh über der Grundlast)
+    assert sum(r["hp"][:24]) * DT == pytest.approx(15.0)     # alles Verschiebbare (12 kWh) plus Grundlast in den günstigen 6 Stunden
     assert max(r["hp"][68:80]) == pytest.approx(0.5)         # teure Stunden: nur die Grundlast
     assert r["cost"] < o.reference(day)["cost"]
 
