@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.8
+- Konfiguration: Der Mauszeiger über „Sendevorschau“ wird zur Hand, die Zeile ist damit als klickbar erkennbar
+
 ## 0.4.7
 - Fehler behoben: Die Sendevorschau in der Konfiguration zeigte „Keine Verbindung zum Add-on“, weil im Add-on ein Import fehlte
 - „Meine Daten löschen“ aus der Konfiguration entfernt
