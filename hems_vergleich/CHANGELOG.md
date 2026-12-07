@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.14
+- Hinweis beim Teilen: Die Webseite zeigt jeden geteilten Datensatz als einzelnen Punkt (ohne ID).
+
 ## 0.4.12
 - Community: Teilen jetzt als Schalter am Ende der Kachel, ohne „(optional)“ und ohne „Jetzt senden“. Beim Einschalten wird sofort gesendet, danach einmal täglich
 - Dashboard: Zusatz „100 % = Optimum, 0 % = ohne Optimierung“ unter dem 7-Tage-Wert entfernt
