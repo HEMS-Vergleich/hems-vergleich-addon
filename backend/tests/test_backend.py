@@ -106,7 +106,10 @@ def test_aggregate_k_anonymity_and_peer_response(aws):
         post(ingest, make_report(install=f"{n:032x}"))
     aggregate.handler({}, None)
     overview = public(aws, "overview.json")
-    assert overview["contributing"] == 4 and overview["efficiency"] is None and overview["by_hems"] == []
+    # Webseite zeigt jede Installation, Peer-Gruppen für die App erst ab 5
+    assert overview["contributing"] == 4 and overview["efficiency"]["n"] == 4
+    assert overview["by_hems"][0]["name"] == "EVCC" and overview["by_hems"][0]["n"] == 4
+    assert len(public(aws, "points.json")["points"]) == 4
     assert public(aws, "peers/index.json")["classes"] == {}
     # fünfte Installation: Gruppe wird veröffentlicht
     post(ingest, make_report(install=f"{4:032x}"))
@@ -268,3 +271,33 @@ def test_ranking_in_reply_uses_anonymous_seven_day_values(aws):
     reply = json.loads(post(ingest, report)["body"])
     assert reply["ranking"]["rank"] == 2 and reply["ranking"]["n"] == 5       # eine bessere Installation (n=4)
     assert reply["ranking"]["class"] == "pv-bat-ev__dynamic"
+
+
+def test_points_potential_and_demo(aws):
+    ingest, aggregate, potential = load("ingest"), load("aggregate"), load("potential")
+    post(ingest, make_report(install="1" * 32))
+    record = json.loads(aws.get_object(Bucket="test-bucket", Key="installations/" + "1" * 32 + ".json")["Body"].read())
+    demo = copy.deepcopy(record)
+    demo["dummy"] = True
+    demo["hems"] = "Sonstige"
+    # Testdaten liegen weit zurück, zählen aber trotzdem (eigenes Fenster)
+    demo["days"] = {k.replace("2026", "2025", 1): v for k, v in record["days"].items()}
+    aws.put_object(Bucket="test-bucket", Key="installations/" + "d" * 32 + ".json", Body=json.dumps(demo))
+    aggregate.handler({}, None)
+    overview = public(aws, "overview.json")
+    assert overview["installations"] == 1 and overview["demo"] == 1 and overview["efficiency"]["n"] == 2
+    names = [row["name"] for row in overview["by_hems"]]
+    assert set(names) == {"EVCC", "Sonstige"}
+    pts = public(aws, "points.json")
+    assert len(pts["points"]) == 2 and sum(p["demo"] for p in pts["points"]) == 1
+    real = [p for p in pts["points"] if not p["demo"]][0]
+    parts = {"pv_kwp": real["pv"], "battery_kwh": real["bat"], "ev_kwh": real["ev"], "hp_kw": real["hp"],
+             "tariff": real["t"], "modul3": real["m3"]}
+    assert real["x"] == potential.score(parts) and real["t"] == "dynamic" and real["x"] >= 27
+    assert pts["potential"]["tariff"]["dynamic"] == 27
+    # ab 20 echten Installationen verschwinden die Testdaten
+    aggregate.DEMO_UNTIL = 1
+    aggregate.handler({}, None)
+    assert public(aws, "overview.json")["demo"] == 0
+    assert len(public(aws, "points.json")["points"]) == 1
+    aggregate.DEMO_UNTIL = 20

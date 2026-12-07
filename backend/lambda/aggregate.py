@@ -1,7 +1,7 @@
 """Aggregation: liest alle Installationen und schreibt die öffentlichen JSON-Dateien nach public/data/v1/.
 
-Läuft stündlich und nach jedem Upload (dann höchstens alle DEBOUNCE Sekunden). Veröffentlicht werden
-nur Gruppen mit mindestens MIN_GROUP Installationen.
+Läuft stündlich und nach jedem Upload (dann höchstens alle DEBOUNCE Sekunden). Peer-Gruppen für die App
+gibt es ab MIN_GROUP Installationen; Übersicht und Punktwolke der Webseite zeigen jede Installation.
 """
 import json
 import os
@@ -14,6 +14,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 import peers
+import potential
 
 BUCKET = os.environ["DATA_BUCKET"]
 DEBOUNCE = int(os.environ.get("DEBOUNCE_SECONDS", "300"))
@@ -51,13 +52,42 @@ def stats(values):
     return {"n": dist["n"], "p10": q[1], "p25": q[4], "p50": q[9], "p75": q[14], "p90": q[17]}
 
 
-def group_table(groups, label_key="name"):
+def open_stats(values):
+    """Wie stats, aber ohne Mindestgröße: für die Webseite wird jede Gruppe gezeigt."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    q = {f"p{p}": round(peers.quantile(ordered, p / 100), 1) for p in (10, 25, 50, 75, 90)}
+    return {"n": len(ordered), **q}
+
+
+def group_table(groups, label_key="name", by_median=False):
     rows = []
-    for name, values in sorted(groups.items(), key=lambda item: -len(item[1])):
-        entry = stats(values)
+    for name, values in groups.items():
+        entry = open_stats(values)
         if entry:
             rows.append({label_key: name, **entry})
+    rows.sort(key=(lambda r: (-r["p50"], -r["n"])) if by_median else (lambda r: -r["n"]))
     return rows
+
+
+DEMO_UNTIL = 20   # Testinstallationen werden gezeigt, solange es weniger echte Installationen gibt
+
+
+def demo_today(record):
+    """Testinstallationen altern nicht: ihr Fenster endet am Tag nach ihrem letzten Datentag."""
+    last = max(record.get("days", {}) or ["2000-01-01"])
+    return datetime.fromisoformat(last).date() + timedelta(days=1)
+
+
+def point(record, value, today):
+    parts = potential.components(record, today, peers.WINDOW_DAYS)
+    devices = record["setup"]["devices"]
+    return {"e": round(value, 1), "x": potential.score(parts), "h": record.get("hems") or "Keine Angabe",
+            "pv": parts["pv_kwp"], "bat": parts["battery_kwh"], "ev": parts["ev_kwh"], "hp": parts["hp_kw"],
+            "cars": 2 if devices.get("ev") and devices.get("ev2") else 1 if devices.get("ev") else 0,
+            "wb": record["setup"].get("wallboxes") or 0, "t": parts["tariff"], "m3": parts["modul3"],
+            "demo": bool(record.get("dummy"))}
 
 
 def handler(event, context):
@@ -71,13 +101,26 @@ def handler(event, context):
     with ThreadPoolExecutor(max_workers=16) as pool:
         records = [r for r in pool.map(read, list(keys("installations/"))) if r]
 
-    contributing, active = [], 0
-    for record in records:
+    real = [r for r in records if not r.get("dummy")]
+    show_demo = len(real) < DEMO_UNTIL
+    contributing, active, points = [], 0, []
+    for record in real:
         if record.get("last_received", "") >= recent:
             active += 1
         value = peers.efficiency_30d(record, today)
         if value is not None:
             contributing.append((record, value))
+            points.append(point(record, value, today))
+    # Testinstallationen nur für die Webseite (Übersicht und Punktwolke), nie für Peer-Gruppen der App
+    web = list(contributing)
+    if show_demo:
+        for record in records:
+            if record.get("dummy"):
+                day = demo_today(record)
+                value = peers.efficiency_30d(record, day)
+                if value is not None:
+                    web.append((record, value))
+                    points.append(point(record, value, day))
 
     ratios = [r for r in (peers.solar_ratio(record, today) for record, _ in contributing) if r is not None]
     cuts = None
@@ -86,7 +129,7 @@ def handler(event, context):
         cuts = [round(peers.quantile(ordered, 1 / 3), 3), round(peers.quantile(ordered, 2 / 3), 3)]
     by_class = defaultdict(list)
     by_class7 = defaultdict(list)
-    for record in records:
+    for record in real:
         value7 = peers.efficiency_7d(record, today)
         if value7 is None:
             continue
@@ -101,15 +144,11 @@ def handler(event, context):
         band = peers.solar_band(peers.solar_ratio(record, today), cuts)
         for class_id in peers.class_ids(setup, band):
             by_class[class_id].append(value)
+    for record, value in web:
+        setup = record["setup"]
         by_hems[record.get("hems") or "Keine Angabe"].append(value)
         by_devices[peers.device_key(setup["devices"])].append(value)
         by_tariff[setup["tariff"]["type"]].append(value)
-
-    # HEMS mit zu kleiner Gruppe werden zu "Sonstige" zusammengefasst, sofern das selbst eine Gruppe ergibt
-    listed = {name: values for name, values in by_hems.items() if len(values) >= peers.MIN_GROUP}
-    rest = [v for name, values in by_hems.items() if name not in listed for v in values]
-    if len(rest) >= peers.MIN_GROUP:
-        listed["Sonstige"] = rest
 
     published = {}
     for class_id, values in by_class.items():
@@ -131,15 +170,18 @@ def handler(event, context):
     put("overview.json", {
         "generated_at": int(now),
         "window_days": peers.WINDOW_DAYS,
-        "min_group_size": peers.MIN_GROUP,
-        "installations": len(records),
+        "installations": len(real),
         "active_30d": active,
         "contributing": len(contributing),
-        "efficiency": stats([v for _, v in contributing]),
-        "by_hems": group_table(listed),
+        "demo": sum(1 for r, _ in web if r.get("dummy")),
+        "efficiency": open_stats([v for _, v in web]),
+        "by_hems": group_table(by_hems, by_median=True),
         "by_devices": group_table(by_devices, "devices"),
         "by_tariff": group_table(by_tariff, "tariff"),
     })
+    put("points.json", {"generated_at": int(now), "window_days": peers.WINDOW_DAYS,
+                        "potential": potential.public_weights(),
+                        "points": sorted(points, key=lambda p: (p["x"], p["e"]))})
     put("meta.json", {"generated_at": int(now), "schema_version": 1, "min_group_size": peers.MIN_GROUP,
-                      "installations": len(records), "contributing": len(contributing)})
+                      "installations": len(real), "contributing": len(contributing)})
     return {"installations": len(records), "contributing": len(contributing), "classes": len(published)}
