@@ -5,7 +5,8 @@ MIN_GROUP = 5          # kleinste Gruppe, die veröffentlicht wird (Konzept, Abs
 MIN_DAYS = 7           # vollständige Tage, damit eine Installation zählt
 WINDOW_DAYS = 30
 PLAUSIBLE = (-200.0, 150.0)
-KEEP_DAYS = 120
+KEEP_DAYS = 400        # mehr als ein Jahr, damit der Vorjahrestag verfügbar ist
+MAX_GAP = 4            # kommen länger keine Daten, wird die Historie fortgeschrieben
 
 
 SOLAR_MIN_PV = 3 * MIN_GROUP   # Terzile gibt es erst ab 15 Installationen mit PV
@@ -46,6 +47,41 @@ def solar_band(ratio, cuts):
     if ratio is None or not cuts:
         return None
     return 1 + (ratio > cuts[0]) + (ratio > cuts[1])
+
+
+def _year_back(day):
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:                      # 29. Februar
+        return day.replace(year=day.year - 1, day=28)
+
+
+def carry_forward(record, today):
+    """Verstummte Installationen (letzter vollständiger Tag mehr als MAX_GAP Tage her) zählen weiter, als
+    käme ihre Historie aktuell an: mit mindestens einem Jahr Historie der gleiche Kalendertag aus dem
+    letzten verfügbaren Jahr, sonst die letzten Tage bis gestern verschoben. Ändert nichts am Speicher;
+    source_date hält den echten Tag fest (wichtig für den jahreszeitlichen PV-Vergleich)."""
+    complete = sorted(d for d, v in record.get("days", {}).items() if v.get("complete"))
+    if not complete:
+        return record
+    first, last = date.fromisoformat(complete[0]), date.fromisoformat(complete[-1])
+    if (today - last).days <= MAX_GAP:
+        return record
+    days = {}
+    if (last - first).days >= 364:
+        for back in range(1, WINDOW_DAYS + 1):
+            target = source = today - timedelta(days=back)
+            while source > last:
+                source = _year_back(source)
+            data = record["days"].get(source.isoformat())
+            if data:
+                days[target.isoformat()] = {**data, "source_date": source.isoformat()}
+    else:
+        offset = today - timedelta(days=1) - last
+        for day, data in record["days"].items():
+            shifted = date.fromisoformat(day) + offset
+            days[shifted.isoformat()] = {**data, "source_date": day}
+    return {**record, "days": days}
 
 
 def efficiency_30d(record, today):

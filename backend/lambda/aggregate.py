@@ -101,7 +101,7 @@ def handler(event, context):
     with ThreadPoolExecutor(max_workers=16) as pool:
         records = [r for r in pool.map(read, list(keys("installations/"))) if r]
 
-    real = [r for r in records if not r.get("dummy")]
+    real = [peers.carry_forward(r, today) for r in records if not r.get("dummy")]
     show_demo = len(real) < DEMO_UNTIL
     contributing, active, points = [], 0, []
     for record in real:

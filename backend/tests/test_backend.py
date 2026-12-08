@@ -301,3 +301,56 @@ def test_points_potential_and_demo(aws):
     assert public(aws, "overview.json")["demo"] == 0
     assert len(public(aws, "points.json")["points"]) == 1
     aggregate.DEMO_UNTIL = 20
+
+
+def test_carry_forward(aws):
+    from datetime import date, timedelta
+    peers, potential = load("peers"), load("potential")
+
+    def record(first, last, cost=lambda d: 2.0):
+        days, d = {}, first
+        while d <= last:
+            days[d.isoformat()] = {"complete": True, "kpi": {"cost_reference": 3.0, "cost_actual": cost(d),
+                                                             "cost_optimum": 1.0, "pv_kwh": 20.0}}
+            d += timedelta(days=1)
+        return {"days": days, "setup": {"devices": {"pv": True}}}
+
+    today = date(2027, 12, 15)
+    fresh = record(date(2027, 11, 1), today - timedelta(days=4))
+    assert peers.carry_forward(fresh, today) is fresh
+
+    # kurze Historie: letzter Tag rückt auf gestern, Werte und PV-Größe bleiben
+    old = record(date(2027, 6, 1), date(2027, 6, 30))
+    assert peers.efficiency_30d(old, today) is None
+    moved = peers.carry_forward(old, today)
+    assert max(moved["days"]) == "2027-12-14" and len(old["days"]) == 30
+    assert peers.efficiency_30d(moved, today) == peers.efficiency_7d(moved, today) == 50.0
+    assert potential.effective_kwp(moved, today, 30) == potential.effective_kwp(old, date(2027, 7, 1), 30)
+
+    # ab einem Jahr Historie: gleicher Kalendertag aus dem Vorjahr
+    long = record(date(2026, 1, 1), date(2027, 3, 31), cost=lambda d: 1.0 if d.month in (11, 12) else 2.0)
+    year = peers.carry_forward(long, today)
+    assert year["days"]["2027-12-14"]["source_date"] == "2026-12-14" and len(year["days"]) == 30
+    assert peers.efficiency_30d(year, today) == 100.0
+    # auch mehrere Jahre später
+    later = peers.carry_forward(long, date(2029, 12, 15))
+    assert later["days"]["2029-12-14"]["source_date"] == "2026-12-14"
+
+    # zu wenig Tage bleiben zu wenig
+    tiny = peers.carry_forward(record(date(2027, 6, 1), date(2027, 6, 3)), today)
+    assert peers.efficiency_30d(tiny, today) is None
+
+
+def test_silent_installation_stays_in_public_data(aws):
+    from datetime import date, timedelta
+    ingest, aggregate = load("ingest"), load("aggregate")
+    post(ingest, make_report(install="1" * 32))
+    key = "installations/" + "1" * 32 + ".json"
+    record = json.loads(aws.get_object(Bucket="test-bucket", Key=key)["Body"].read())
+    record["days"] = {(date.fromisoformat(d) - timedelta(days=200)).isoformat(): v for d, v in record["days"].items()}
+    record["last_received"] = "2000-01-01"
+    aws.put_object(Bucket="test-bucket", Key=key, Body=json.dumps(record))
+    aggregate.handler({}, None)
+    overview = public(aws, "overview.json")
+    assert overview["contributing"] == 1 and overview["active_30d"] == 0
+    assert len(public(aws, "points.json")["points"]) == 1

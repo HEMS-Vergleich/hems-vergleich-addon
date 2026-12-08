@@ -38,7 +38,7 @@ def effective_kwp(record, today, window):
         if day < cutoff or not data.get("complete"):
             continue
         measured += data["kpi"].get("pv_kwh") or 0.0
-        reference += reference_kwh_per_kwp(date.fromisoformat(day))
+        reference += reference_kwh_per_kwp(date.fromisoformat(data.get("source_date", day)))
     return measured / reference if reference > 0 else 0.0
 
 
