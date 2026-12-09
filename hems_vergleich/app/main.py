@@ -32,7 +32,9 @@ def hems_list():
 
 @app.context_processor
 def status_context():
-    return {"missing": config.missing(config.load()), "has_results": bool(engine.stored_days())}
+    settings = config.load()
+    return {"missing": config.missing(settings), "has_results": bool(engine.stored_days()),
+            "sharing": settings["community"]["share"]}
 
 
 @app.get("/")
@@ -145,7 +147,7 @@ def api_compute():
 
 @app.get("/api/compute")
 def api_compute_status():
-    return jsonify(job)
+    return jsonify({**job, "last": engine.last_computed()})
 
 
 @app.get("/api/community")

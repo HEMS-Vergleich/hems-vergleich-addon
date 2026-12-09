@@ -384,17 +384,14 @@ function renderBoxplot(info) {
     tr.tabIndex = 0;
     const text = `${row.name}: Median ${de(row.p50, 0)} %, mittlere Hälfte ${de(row.p25, 0)} bis ${de(row.p75, 0)} %, mittlere 80 % ${de(row.p10, 0)} bis ${de(row.p90, 0)} %, ${row.n} Haushalte`;
     tr.title = text; tr.setAttribute('aria-label', text);
-    const name = document.createElement('td'); name.textContent = row.name + '*';
+    const name = document.createElement('td'); name.textContent = row.name;
     const bar = document.createElement('td'); bar.className = 'bar'; bar.innerHTML = barSvg(row, mine ? own : null);
     const med = document.createElement('td'); med.className = 'med'; med.textContent = de(row.p50, 0) + ' %';
     tr.append(name, bar, med);
     body.append(tr);
   }
   table.append(body);
-  const note = document.createElement('p');
-  note.className = 'hint';
-  note.textContent = '* Haushalte je HEMS: ' + rows.map(r => `${r.name} ${r.n}`).join(', ') + '.';
-  box.replaceChildren(table, note);
+  box.replaceChildren(table);
 }
 
 async function loadCommunity() {

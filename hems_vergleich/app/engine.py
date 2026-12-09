@@ -55,6 +55,15 @@ def read(day):
         return None
 
 
+def last_computed():
+    """Zeitpunkt (Unix-Zeit) der letzten Berechnung: jüngste gespeicherte Tagesdatei, auch nach einem Neustart."""
+    try:
+        times = [os.path.getmtime(os.path.join(DAYS_DIR, name)) for name in os.listdir(DAYS_DIR) if name.endswith(".json")]
+    except OSError:
+        return None
+    return max(times) if times else None
+
+
 def stored_days():
     try:
         return sorted(name[:-5] for name in os.listdir(DAYS_DIR) if name.endswith(".json"))

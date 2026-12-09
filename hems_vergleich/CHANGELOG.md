@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.4.16
+- Dashboard und Konfiguration: dezenter Hinweis mit der Bitte, die Kennzahlen anonym zu teilen, solange das Teilen aus ist
+- Konfiguration: Hinweis „Schließe jetzt die Konfiguration ab“ bleibt beim Scrollen sichtbar, neben „Berechnung anstoßen“ steht der Zeitpunkt der letzten Berechnung
+- Sendevorschau wartet nach dem Einrichten auf die ersten berechneten Tage und aktualisiert sich selbst, statt eine Fehlermeldung zu zeigen
+- HEMS-Auswahl: Eigenbau / DIY und Sonstige zuerst, danach alle Systeme alphabetisch ohne Gruppen
+- Einspeisevergütung: Pfeile in 0,5-ct-Schritten
+- Community-Boxplot ohne Sternchen und Fußnote (die Anzahl steht im Mouse-over), Anonymitätstext gekürzt
+
 ## 0.4.15
 - Community: Boxplot „Welches HEMS schneidet gut ab?“ jetzt immer sichtbar, ohne eigene Position, solange nicht geteilt wird. Dafür liest das Add-on die öffentlichen Vergleichsdaten (höchstens alle 6 Stunden, es wird nichts gesendet)
 - Community: neue Kachel mit der möglichen Mehr-Ersparnis gegenüber den besten 5 % (nur nach Opt-in), sonst „Glückwunsch, dein HEMS ist effizient“. Link zu hems-vergleich.org

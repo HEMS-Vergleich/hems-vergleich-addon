@@ -72,7 +72,7 @@
       <label for="feed-type">Vergütung der Einspeisung</label>
       <select id="feed-type" data-key="feed_in.type"><option value="fixed">Feste Vergütung</option><option value="spot">Börsenpreis (Direktvermarktung)</option></select>
     </div>
-    <div id="feed-ct"><label for="feed-value">Einspeisevergütung in ct/kWh *</label><input id="feed-value" type="number" step="0.01" min="0" data-key="feed_in.ct"></div>
+    <div id="feed-ct"><label for="feed-value">Einspeisevergütung in ct/kWh *</label><input id="feed-value" type="number" step="0.5" min="0" data-key="feed_in.ct"></div>
   </div>
 </div>
 
@@ -160,7 +160,7 @@
   <h2>Mit der Community vergleichen</h2>
   <p class="hint"><strong>Was gesendet wird:</strong> deine Gerätekonfiguration (Geräte, Größen auf halbe kWh bzw. kW gerundet, Tarifart und Preise, HEMS), die Tageskennzahlen der letzten Tage (Kosten, Energiemengen, Effizienz) und eine zufällige Installations-ID. Beim Einschalten wird sofort gesendet, danach einmal täglich.</p>
   <p class="hint"><strong>Was nicht gesendet wird:</strong> Sensor-IDs, Messreihen, Name, Adresse, Standort. Deine IP-Adresse wird nicht gespeichert; sie wird nur kurzzeitig als Einweg-Hash für die Missbrauchsabwehr verwendet.</p>
-  <p class="hint"><strong>Anonym heißt hier pseudonym:</strong> Es gibt keinen Namen und keine Kontodaten, aber eine zufällige ID, damit dein Datensatz bei jedem Senden aktualisiert statt dupliziert wird. Auf hems-vergleich.org erscheint dein Datensatz ohne ID als einzelner Punkt in der Statistik (Effizienz, Potenzial, Ausstattung, Tarif und HEMS). Vergleichsgruppen hier in der App gibt es ab 5 Teilnehmern. Format: <a href="https://api.hems-vergleich.org/schema/report.v1.schema.json" target="_blank" rel="noopener">report.v1.schema.json</a>.</p>
+  <p class="hint"><strong>Anonymität:</strong> Auf hems-vergleich.org erscheint dein Datensatz ohne ID, als einzelner Punkt in der Statistik (Effizienz, Potenzial, Ausstattung, Tarif und HEMS).</p>
   <details id="preview"><summary>Sendevorschau: genau diese Daten würden gesendet</summary><pre id="preview-text" style="white-space:pre-wrap;max-height:20em;overflow:auto"></pre></details>
   <label class="switch"><input type="checkbox" role="switch" id="share" data-key="community.share"><span class="track" aria-hidden="true"></span> Meine Kennzahlen anonym teilen</label>
   <p class="hint" id="community-status" role="status"></p>
@@ -170,6 +170,7 @@
 
 <div class="actions">
   <button type="button" id="compute">Berechnung anstoßen</button>
+  <span id="last-run" class="hint"></span>
   <span id="status" role="status"></span>
 </div>
 
@@ -359,12 +360,20 @@ async function init() {
   bind();
   visibility();
   communityStatus();
+  getJson('api/compute').then(job => {
+    if (job.last) $('last-run').textContent = 'Letzte Berechnung: ' +
+      new Date(job.last * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  }).catch(() => {});
   $('compute').disabled = missing.length > 0;
 
-  fetch('api/hems').then(r => r.json()).then(data => combos.hems.setItems([
-    ...data.top.map(h => ({ value: h.name, label: h.name, sub: h.producer, group: 'Häufig' })),
-    ...data.systems.map(h => ({ value: h.name, label: h.name, sub: h.producer, group: 'Alle Systeme' }))
-  ]));
+  fetch('api/hems').then(r => r.json()).then(data => {
+    // Eigenbau / DIY und Sonstige zuerst, danach alle anderen Systeme alphabetisch, ohne Gruppentrennung.
+    const first = ['Eigenbau / DIY', 'Sonstige'];
+    const all = [...data.top, ...data.systems].filter(h => !first.includes(h.name));
+    all.sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
+    const head = first.map(name => ({ name, producer: (data.top.find(h => h.name === name) || {}).producer || '' }));
+    combos.hems.setItems([...head, ...all].map(h => ({ value: h.name, label: h.name, sub: h.producer })));
+  });
   try {
     const entities = await getJson('api/entities');
     Object.keys(SENSORS).forEach(key => combos[key].setItems(sensorItems(key, entities)));
@@ -386,8 +395,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const box = $('preview');
   if (box) box.ontoggle = async () => {
     if (!box.open) return;
-    try { $('preview-text').textContent = JSON.stringify(await getJson('api/community/preview'), null, 1); }
-    catch (error) { $('preview-text').textContent = '× ' + error.message; }
+    const out = $('preview-text');
+    // Direkt nach dem Einrichten sind die ersten Tage noch in Arbeit: ohne Fehlermeldung warten und von selbst aktualisieren.
+    while (box.open) {
+      try { out.textContent = JSON.stringify(await getJson('api/community/preview'), null, 1); return; }
+      catch (error) {
+        if (error.status !== 409) { out.textContent = '× ' + error.message; return; }
+        out.textContent = missing.length
+          ? 'Schließe vorher die Konfiguration ab. Dann erscheint hier die Vorschau.'
+          : 'Die ersten Tage werden noch berechnet. Die Vorschau erscheint hier von selbst, sobald sie fertig sind.';
+        await sleep(3000);
+      }
+    }
   };
 });
 
@@ -405,6 +424,7 @@ async function sendNow() {
 document.addEventListener('DOMContentLoaded', () => {
   // Beim Einschalten sofort senden, danach macht das Add-on es einmal täglich von selbst.
   $('share').addEventListener('change', () => {
+    $('share-ask').hidden = $('share').checked;
     if ($('share').checked) setTimeout(sendNow, 0);   // erst nach dem Speichern der Einstellung
     else $('community-status').textContent = 'Es werden keine Daten mehr gesendet.';
   });
@@ -418,7 +438,7 @@ async function getJson(url, options) {
   try { response = await fetch(url, options); } catch { throw new TypeError(OFFLINE); }
   const data = await response.json().catch(() => null);
   if (!data) throw new TypeError(OFFLINE);
-  if (!response.ok) throw new Error(data.error || OFFLINE);
+  if (!response.ok) throw Object.assign(new Error(data.error || OFFLINE), { status: response.status });
   return data;
 }
 

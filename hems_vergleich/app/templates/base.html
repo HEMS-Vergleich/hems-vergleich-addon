@@ -54,10 +54,12 @@
   #status { margin-left:var(--space-3); color:var(--text-muted); }
   #status.ok { color:var(--success); }
   #status.fail { color:var(--danger); }
-  .banner { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); align-items:center; justify-content:space-between; padding:var(--space-3) var(--space-4); border-radius:var(--radius-md); margin-bottom:var(--space-6); background:var(--warning-bg); color:var(--warning); }
+  .banner { position:sticky; top:var(--header-h, 64px); z-index:15; box-shadow:0 2px 6px rgba(20,33,61,.12); display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); align-items:center; justify-content:space-between; padding:var(--space-3) var(--space-4); border-radius:var(--radius-md); margin-bottom:var(--space-6); background:var(--warning-bg); color:var(--warning); }
   .banner.ready { background:var(--info-bg); color:var(--info); }
   .banner strong { display:block; font-size:16px; }
   .banner span { font-size:13px; }
+  .share-ask { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-4); align-items:center; justify-content:space-between; padding:var(--space-2) var(--space-4); margin-bottom:var(--space-4); border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); color:var(--text-muted); font-size:13px; }
+  .share-ask a { color:var(--primary); font-weight:600; white-space:nowrap; }
   .banner a { color:inherit; font-weight:600; white-space:nowrap; }
 </style>
 </head>
@@ -80,7 +82,21 @@
   </div>
   {% if page != 'config' %}<a href="config">Zur Konfiguration →</a>{% endif %}
 </div>
+<div id="share-ask" class="share-ask" {% if sharing %}hidden{% endif %}>
+  <span>Du hilfst dem Projekt, wenn du deine Kennzahlen anonym mit der Community teilst: Je mehr mitmachen, desto aussagekräftiger wird der Vergleich für alle.</span>
+  <a href="{{ '#community' if page == 'config' else 'config#community' }}">{{ 'Zum Schalter' if page == 'config' else 'Jetzt teilen' }} →</a>
+</div>
 {% block content %}{% endblock %}
 </main>
+<script>
+// Der Banner bleibt beim Scrollen direkt unter der (mehrzeiligen) Kopfleiste sichtbar.
+(() => {
+  const header = document.querySelector('header');
+  const fit = () => document.documentElement.style.setProperty('--header-h', header.offsetHeight + 'px');
+  fit();
+  window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(header);
+})();
+</script>
 </body>
 </html>
