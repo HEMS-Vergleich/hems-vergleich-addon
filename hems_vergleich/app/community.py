@@ -4,6 +4,9 @@ Gesendet wird ein Report nach docs/report.v1.schema.json: Konfiguration (gerunde
 Tageskennzahlen und die zufällige Installations-ID. Keine Zeitreihen. Nach jedem Senden holt das Add-on
 die vom Backend veröffentlichten JSON-Dateien (Übersicht und Peer-Gruppe) und legt sie unter
 /data/community.json ab, damit das Dashboard sie ohne weitere Abfrage anzeigen kann.
+
+Ohne Opt-in liest das Add-on nur die öffentlichen Vergleichsdateien (public_stats, höchstens alle 6 Stunden).
+Dabei wird nichts gesendet außer der üblichen Anfrage (IP-Adresse).
 """
 import hashlib
 import json
@@ -28,6 +31,10 @@ PUSH_EVERY = 20 * 3600
 RETRY_AFTER = 3600
 POLL_DELAYS = (3, 10, 30)          # Sekunden; so lange wartet das Add-on auf die neue Aggregation
 LOCK = threading.Lock()
+PUBLIC_TTL = 6 * 3600              # öffentliche Vergleichsdaten ohne Teilen: höchstens alle 6 Stunden holen
+PUBLIC_RETRY = 600                 # nach einem Fehler frühestens nach 10 Minuten wieder versuchen
+_public = {"next": 0.0, "data": None}
+_public_lock = threading.Lock()
 KPI_KEYS = ("cost_actual", "cost_optimum", "cost_reference", "consumption_kwh", "import_kwh", "export_kwh",
             "pv_kwh", "import_optimum_kwh", "export_optimum_kwh", "hp_kwh", "ev_home_kwh", "ev_external_kwh",
             "ev2_home_kwh", "ev2_external_kwh")
@@ -180,6 +187,28 @@ def refresh_stats(candidates, since, sleep=time.sleep):
             "overview": _get("/data/v1/overview.json", stamp), "peer": peer}
 
 
+def public_stats():
+    """Übersicht (je HEMS) und Verteilung aller Haushalte, ohne Opt-in. Nur Lesezugriffe, gecacht.
+    Bei Fehlern bleibt der letzte Stand erhalten (oder None)."""
+    with _public_lock:
+        now = time.time()
+        if now < _public["next"]:
+            return _public["data"]
+        try:
+            stamp = _get("/data/v1/meta.json", time.time_ns()).get("generated_at", 0)
+            overview = _get("/data/v1/overview.json", stamp)
+            index = _get("/data/v1/peers/index.json", stamp).get("classes", {})
+            everyone = None
+            if index.get("all", 0) >= 5:
+                dist = _get("/data/v1/peers/all.json", stamp)
+                everyone = {"n": dist["n"], "q": dist["q"]}
+            _public["data"] = {"overview": overview, "all": everyone}
+            _public["next"] = now + PUBLIC_TTL
+        except (requests.RequestException, ValueError, KeyError):
+            _public["next"] = now + PUBLIC_RETRY
+        return _public["data"]
+
+
 def solve_pow(body, bits):
     """Findet eine Nonce, sodass SHA-256 über Body-Hash und Nonce mit `bits` Nullbits beginnt."""
     base = hashlib.sha256()
@@ -290,7 +319,10 @@ def status():
     own = week.get("efficiency")
     peer = stats.get("peer")
     return {
-        "share": settings["community"]["share"],
+        "share": settings["community"]["share"], "hems": settings["hems"],
+        "own_efficiency": own,
+        "week": {"days": week["days"], "potential_eur": week.get("potential_eur")},
+        "public": public_stats(),
         "last_push": state.get("last_push"), "last_error": state.get("last_error"),
         "stats_error": state.get("stats_error"), "sent_days": state.get("sent_days"),
         "overview": stats.get("overview"), "stale": stats.get("stale"),

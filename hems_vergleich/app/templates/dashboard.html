@@ -26,6 +26,20 @@
   .teaser .over p { margin:var(--space-2) 0 var(--space-3); }
   a.cta { display:inline-block; padding:var(--space-2) var(--space-4); border-radius:var(--radius-md); background:var(--primary); color:var(--on-primary); font:500 14px/20px var(--font-sans); text-decoration:none; }
   a.cta:hover { filter:brightness(1.08); }
+  .panel h3.sub { margin:var(--space-4) 0 var(--space-1); font:600 15px/22px var(--font-sans); }
+  .savings { margin-bottom:var(--space-2); }
+  .savings .small { color:var(--success); }
+  .boxplot { width:100%; border-collapse:collapse; }
+  .boxplot th { text-align:left; color:var(--text-muted); font:500 13px/18px var(--font-sans); padding:var(--space-1) var(--space-2); }
+  .boxplot th.med, .boxplot td.med { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .boxplot td { padding:var(--space-1) var(--space-2); border-top:1px solid var(--border); font:400 14px/20px var(--font-sans); }
+  .boxplot td.bar { width:50%; }
+  .boxplot tr.total td { font-weight:600; }
+  .boxplot tr.own td:first-child::after { content:' (deins)'; color:var(--text-muted); font-weight:400; }
+  .boxplot svg { display:block; width:100%; height:22px; }
+  .boxplot tr:focus-visible, .boxplot tr:hover { background:var(--surface-sunken); }
+  .cta.disabled { background:var(--border); color:var(--text-muted); cursor:not-allowed; pointer-events:none; }
+  .cta.disabled:hover { filter:none; }
 </style>
 
 <h1>Dashboard</h1>
@@ -40,7 +54,12 @@
 
 <div class="panel" id="community" hidden>
   <h2>Community-Vergleich</h2>
+  <div id="savings" class="savings"></div>
   <div id="community-body"></div>
+  <h3 class="sub">Welches HEMS schneidet gut ab?</h3>
+  <p class="hint">Effizienz der letzten 30 Tage, sortiert nach Median. Dünne Linie: mittlere 80 % der Haushalte, Balken: mittlere Hälfte, Strich: Median.<span id="own-legend"></span></p>
+  <div id="boxplot"></div>
+  <p class="hint">Mehr dazu, auch zur Auswertung für dein Setup, auf <a href="https://hems-vergleich.org/index.html#daten" target="_blank" rel="noopener">hems-vergleich.org</a>.</p>
 </div>
 
 <div id="content" hidden>
@@ -290,27 +309,102 @@ function groupName(id) {
   return devices.split('-').map(d => DEVICE_NAMES[d]).join(', ') + (tariff ? ', ' + TARIFF_NAMES[tariff] : '');
 }
 
-// Ohne Teilen gibt es keinen Vergleich: unscharfer Platzhalter (keine echten Werte) und Weg zur Einstellung.
-function showCommunityTeaser(box) {
-  box.innerHTML = `<div class="teaser">
-    <div class="blurred" aria-hidden="true">
-      <div class="small">etwa 70 %</div>
-      <div class="hint">der 42 Vergleichssysteme (PV, Speicher, Wärmepumpe, E-Auto) liegen unter deiner Effizienz von 68 %. Median der Gruppe: 64 %, mittlere Hälfte 55 bis 73 %.</div>
-    </div>
-    <div class="over">
-      <strong>Deine Werte mit der Community vergleichen</strong>
-      <p class="hint">Platz, Vergleichsgruppe und Entwicklung gibt es nur im Austausch: Du teilst deine Kennzahlen anonym und siehst dafür, wie dein HEMS im Vergleich zu ähnlichen Haushalten abschneidet. Die Zahlen im Hintergrund sind ein Platzhalter.</p>
-      <a class="cta" href="config#community">Vergleich aktivieren</a>
-    </div>
+const CONFIG_INCOMPLETE = {{ 'true' if missing else 'false' }};
+const clamp = v => Math.max(0, Math.min(100, Number(v)));
+
+// Ohne Teilen: unscharfer Platzhalter (keine echten Werte) und Weg zur Einstellung.
+function teaser(title, text, blurred) {
+  const button = CONFIG_INCOMPLETE
+    ? '<span class="cta disabled" role="link" aria-disabled="true">Vergleich aktivieren</span><p class="hint">Schließe vorher die Konfiguration ab.</p>'
+    : '<a class="cta" href="config#community">Vergleich aktivieren</a>';
+  return `<div class="teaser">
+    <div class="blurred" aria-hidden="true">${blurred}</div>
+    <div class="over"><strong>${title}</strong><p class="hint">${text}</p>${button}</div>
   </div>`;
+}
+
+// Spar-Kachel: Abstand zu den besten 5 % (95. Perzentil aller Haushalte), in Euro der letzten Tage.
+function renderSavings(info) {
+  const box = $('savings');
+  const everyone = info.public && info.public.all;
+  const top = everyone ? Number(everyone.q[18]) : null;
+  if (!info.share) {
+    box.innerHTML = teaser('Wie viel kannst du mit einem besseren HEMS sparen?',
+      'Dein Wert erscheint, sobald du deine Kennzahlen teilst. Die Zahlen im Hintergrund sind ein Platzhalter.',
+      '<div class="small">etwa 3,20 €</div><div class="hint">mehr Ersparnis in den letzten 7 Tagen, wenn dein HEMS so effizient wäre wie die besten 5 %.</div>');
+    return;
+  }
+  const own = info.own_efficiency, potential = info.week && info.week.potential_eur;
+  if (top == null || own == null || potential == null) { box.innerHTML = ''; return; }
+  if (own >= top) {
+    box.innerHTML = `<div class="small">Glückwunsch, dein HEMS ist effizient.</div>
+      <div class="hint">Mit ${de(own, 0)} % gehörst du zu den besten 5 % (ab ${de(top, 0)} %).</div>`;
+    return;
+  }
+  const extra = (top - own) / 100 * potential;
+  const days = info.week.days || 7;
+  box.innerHTML = `<div class="small">+ ${de(extra, 2)} €</div>
+    <div class="hint">mehr Ersparnis in den letzten ${days} Tagen, wenn dein HEMS so effizient wäre wie die besten 5 % (ab ${de(top, 0)} % statt deiner ${de(own, 0)} %). Grob auf ein Jahr gerechnet etwa ${de(extra * 365 / days, 0)} €, ohne Berücksichtigung der Jahreszeit.</div>`;
+}
+
+// Boxplot wie auf hems-vergleich.org: Linie p10 bis p90, Balken p25 bis p75, Strich Median, gelber Strich = du.
+function barSvg(row, own) {
+  const x = v => clamp(v);
+  const lo = x(row.p10), hi = x(row.p90), q1 = x(row.p25), q3 = x(row.p75), med = x(row.p50);
+  let marker = '';
+  if (own != null) {
+    const m = clamp(own);
+    marker = `<rect x="${m - 1.2}" y="0" width="2.4" height="22" fill="var(--text)"/><rect x="${m - 0.6}" y="1" width="1.2" height="20" fill="var(--accent)"/>`;
+  }
+  return `<svg viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true">
+    <rect x="0" y="10" width="100" height="1" fill="var(--border)"/>
+    <rect x="${lo}" y="9" width="${Math.max(hi - lo, 0.5)}" height="2" fill="var(--border-strong)"/>
+    <rect x="${q1}" y="5" width="${Math.max(q3 - q1, 1)}" height="12" fill="var(--primary)" fill-opacity="0.35"/>
+    <rect x="${med - 0.6}" y="1" width="1.2" height="20" fill="var(--primary)"/>${marker}</svg>`;
+}
+
+function renderBoxplot(info) {
+  const box = $('boxplot');
+  const overview = (info.public && info.public.overview) || info.overview;
+  const own = info.share ? info.own_efficiency : null;   // ohne Teilen keine eigene Position
+  $('own-legend').textContent = own != null ? ' Gelber Strich: deine Effizienz der letzten 7 Tage.' : '';
+  if (!overview || !overview.efficiency) {
+    box.textContent = 'Die Vergleichsdaten sind gerade nicht erreichbar.';
+    return;
+  }
+  const rows = [{ name: 'Alle Haushalte', total: true, ...overview.efficiency }, ...(overview.by_hems || [])];
+  const table = document.createElement('table');
+  table.className = 'boxplot';
+  table.innerHTML = '<thead><tr><th>HEMS</th><th>Effizienz, 0 bis 100 %</th><th class="med">Median</th></tr></thead>';
+  const body = document.createElement('tbody');
+  for (const row of rows) {
+    const mine = own != null && (row.total || (info.hems && row.name === info.hems));
+    const tr = document.createElement('tr');
+    tr.className = (row.total ? 'total ' : '') + (mine && !row.total ? 'own' : '');
+    tr.tabIndex = 0;
+    const text = `${row.name}: Median ${de(row.p50, 0)} %, mittlere Hälfte ${de(row.p25, 0)} bis ${de(row.p75, 0)} %, mittlere 80 % ${de(row.p10, 0)} bis ${de(row.p90, 0)} %, ${row.n} Haushalte`;
+    tr.title = text; tr.setAttribute('aria-label', text);
+    const name = document.createElement('td'); name.textContent = row.name + '*';
+    const bar = document.createElement('td'); bar.className = 'bar'; bar.innerHTML = barSvg(row, mine ? own : null);
+    const med = document.createElement('td'); med.className = 'med'; med.textContent = de(row.p50, 0) + ' %';
+    tr.append(name, bar, med);
+    body.append(tr);
+  }
+  table.append(body);
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = '* Haushalte je HEMS: ' + rows.map(r => `${r.name} ${r.n}`).join(', ') + '.';
+  box.replaceChildren(table, note);
 }
 
 async function loadCommunity() {
   try {
     const info = await (await fetch('api/community')).json();
-    const box = $('community-body');
     $('community').hidden = false;
-    if (!info.share) { showCommunityTeaser(box); return; }
+    renderSavings(info);
+    renderBoxplot(info);
+    const box = $('community-body');
+    if (!info.share) { box.innerHTML = ''; return; }
     if (info.last_error) { box.textContent = 'Senden fehlgeschlagen: ' + info.last_error; return; }
     if (!info.overview) { box.textContent = 'Der Vergleich erscheint nach dem ersten Senden.'; return; }
     const parts = [];

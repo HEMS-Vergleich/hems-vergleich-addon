@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.4.15
+- Community: Boxplot „Welches HEMS schneidet gut ab?“ jetzt immer sichtbar, ohne eigene Position, solange nicht geteilt wird. Dafür liest das Add-on die öffentlichen Vergleichsdaten (höchstens alle 6 Stunden, es wird nichts gesendet)
+- Community: neue Kachel mit der möglichen Mehr-Ersparnis gegenüber den besten 5 % (nur nach Opt-in), sonst „Glückwunsch, dein HEMS ist effizient“. Link zu hems-vergleich.org
+- „Vergleich aktivieren“ ist erst klickbar, wenn die Konfiguration abgeschlossen ist
+
 ## 0.4.14
 - Hinweis beim Teilen: Die Webseite zeigt jeden geteilten Datensatz als einzelnen Punkt (ohne ID).
 
