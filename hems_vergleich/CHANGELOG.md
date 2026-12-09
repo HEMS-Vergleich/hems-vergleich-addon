@@ -1,6 +1,12 @@
 # Änderungen
 
 ## 0.4.17
+- Dashboard: Boxplot passt auf dem Handy ins Layout
+- „Netzbezug“ heißt jetzt „Strombezug“, Erläuterung zum Vorzeichen beim Sensor entfernt
+- Verbrauch: „Auto“ bei einem Auto, „Auto 1“ und „Auto 2“ bei zwei Autos
+- Tages-Effizienz: Hinweis „Einzeltage schwanken stärker als der 7-Tage-Wert“ entfernt
+
+## 0.4.17
 - § 14a Modul 3: Netzbetreiber auswählen, Preise (inklusive MwSt.) und Zeitfenster werden aus der Par14a-Database ausgefüllt
 - Zum Jahreswechsel erscheint eine Aufforderung, die Netzentgelte neu abzurufen und zu prüfen
 - Community: kürzerer Hinweistext, was gesendet wird

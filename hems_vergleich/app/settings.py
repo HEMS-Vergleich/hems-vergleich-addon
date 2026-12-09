@@ -120,7 +120,7 @@ def missing(settings):
     devices, entities = settings["devices"], settings["entities"]
     result = []
     if not entities["grid_import"]:
-        result.append("Sensor für den Netzbezug")
+        result.append("Sensor für den Strombezug")
     if devices["pv"]:
         if not entities["pv_power"]:
             result.append("Sensor für die PV-Leistung")
