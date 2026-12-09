@@ -124,6 +124,13 @@
     <p class="hint">Der Börsenpreis kommt automatisch von energy-charts.info, plus 19 % MwSt. Fixe Kosten werden nicht gebraucht.</p>
     <label class="check"><input type="checkbox" data-key="tariff.modul3"> Ich nutze § 14a Modul 3 (zeitvariable Netzentgelte)</label>
     <div id="m3">
+      <div id="netz">
+        <label>Dein Netzbetreiber</label>
+        <div id="operator" data-label="Netzbetreiber"></div>
+        <p class="hint">Preise und Zeitfenster werden bei der Auswahl für das laufende Jahr ausgefüllt, inklusive 19 % MwSt. Quelle: <a href="https://github.com/the78mole/Par14a-Database" target="_blank" rel="noopener">Par14a-Database</a> (Community-Daten, bitte prüfen). Den Netzbetreiber findest du auf deiner Stromrechnung oder über <a href="https://www.vnbdigital.de" target="_blank" rel="noopener">vnbdigital.de</a>. Nicht dabei? Dann trag die Werte unten von Hand ein.</p>
+        <button type="button" class="secondary" id="netz-refresh" hidden>Werte neu abrufen</button>
+        <div id="netz-result" class="alert info" role="status" hidden></div>
+      </div>
       <label>Gilt in diesen Quartalen</label>
       <div class="inline" id="quarters">
         {% for q in [1,2,3,4] %}<label class="check"><input type="checkbox" value="{{ q }}"> Q{{ q }}</label>{% endfor %}
@@ -158,7 +165,7 @@
 
 <div class="panel" id="community">
   <h2>Mit der Community vergleichen</h2>
-  <p class="hint"><strong>Was gesendet wird:</strong> deine Gerätekonfiguration (Geräte, Größen auf halbe kWh bzw. kW gerundet, Tarifart und Preise, HEMS), die Tageskennzahlen der letzten Tage (Kosten, Energiemengen, Effizienz) und eine zufällige Installations-ID. Beim Einschalten wird sofort gesendet, danach einmal täglich.</p>
+  <p class="hint"><strong>Was gesendet wird:</strong> einmal täglich deine Gerätekonfiguration (Geräte, Tarifart und Preise, HEMS-Anbieter), die Tageskennzahlen der letzten Tage (Kosten, Energiemengen, Effizienz) und eine zufällige Installations-ID.</p>
   <p class="hint"><strong>Was nicht gesendet wird:</strong> Sensor-IDs, Messreihen, Name, Adresse, Standort. Deine IP-Adresse wird nicht gespeichert; sie wird nur kurzzeitig als Einweg-Hash für die Missbrauchsabwehr verwendet.</p>
   <p class="hint"><strong>Anonymität:</strong> Auf hems-vergleich.org erscheint dein Datensatz ohne ID, als einzelner Punkt in der Statistik (Effizienz, Potenzial, Ausstattung, Tarif und HEMS).</p>
   <details id="preview"><summary>Sendevorschau: genau diese Daten würden gesendet</summary><pre id="preview-text" style="white-space:pre-wrap;max-height:20em;overflow:auto"></pre></details>
@@ -279,6 +286,7 @@ function visibility() {
   all('[data-tariff]').forEach(p => p.hidden = p.dataset.tariff !== settings.tariff.type);
   $('ev2-block').hidden = !settings.devices.ev2;
   $('m3').hidden = !settings.tariff.modul3;
+  if (settings.tariff.modul3 && settings.tariff.type === 'dynamic') loadOperators();
   $('feed-ct').hidden = settings.feed_in.type !== 'fixed';
   $('invert-row').hidden = !!settings.entities.grid_export;
 }
@@ -310,6 +318,83 @@ function renderWindows(box) {
     store(); renderWindows(box);
   };
   box.append(add);
+}
+
+// Netzbetreiber-Liste erst laden, wenn Modul 3 gewählt ist.
+let operatorsLoaded = false;
+async function loadOperators() {
+  if (operatorsLoaded || !combos.operator) return;
+  operatorsLoaded = true;
+  try {
+    const data = await getJson('api/netz');
+    combos.operator.setItems(data.operators.map(o => ({ value: o.id, label: o.name, sub: o.place })));
+  } catch (error) {
+    operatorsLoaded = false;
+    netzMessage('× ' + error.message, true);
+  }
+}
+
+function netzMessage(content, failed) {
+  const box = $('netz-result');
+  box.className = 'alert ' + (failed ? 'danger' : 'info');
+  box.replaceChildren(...[content].flat());
+  box.hidden = false;
+}
+
+const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+const price = value => value == null ? '–' : value.toLocaleString('de-DE', { minimumFractionDigits: 2 });
+const times = list => list.map(w => `${w.from}–${w.to === '00:00' ? '24:00' : w.to}`).join(', ') || '–';
+
+function describe(m3) {
+  return [
+    ['Niedertarif', `${price(m3.nt_ct)} ct`], ['Standardtarif', `${price(m3.st_ct)} ct`], ['Hochtarif', `${price(m3.ht_ct)} ct`],
+    ['Fenster Niedertarif', times(m3.nt_windows)], ['Fenster Hochtarif', times(m3.ht_windows)],
+    ['Quartale', m3.quarters.map(q => 'Q' + q).join(', ')]
+  ];
+}
+
+async function applyOperator(id) {
+  if (!id) {
+    patch('grid_operator', { id: '', name: '', year: null, status: '' });
+    $('netz-refresh').hidden = true;
+    $('netz-result').hidden = true;
+    return;
+  }
+  netzMessage('Ruft die Werte ab …');
+  await queue;
+  try {
+    const data = await getJson('api/netz/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    settings.tariff.m3 = data.m3;
+    settings.grid_operator = data.operator;
+    missing = data.missing;
+    fillM3();
+    updateBanner();
+    $('netz-refresh').hidden = false;
+    $('year-banner')?.remove();
+    const before = describe(data.previous), had = data.previous.st_ct != null;
+    const list = document.createElement('ul');
+    describe(data.m3).forEach(([name, value], i) => {
+      const changed = had && before[i][1] !== value;
+      list.append(element('li', `${name}: ${value}` + (changed ? ` (vorher ${before[i][1]})` : '')));
+    });
+    const content = [element('strong', `Werte ${data.operator.year} von ${data.operator.name} übernommen. Bitte prüfen:`), list,
+      ...data.warnings.map(w => element('p', '⚠ ' + w))];
+    if (data.url) {
+      const link = element('a', 'Preisblatt öffnen (Preise dort ohne MwSt.)');
+      Object.assign(link, { href: data.url, target: '_blank', rel: 'noopener' });
+      content.push(link);
+    }
+    netzMessage(content);
+  } catch (error) {
+    combos.operator.set(settings.grid_operator.id);
+    netzMessage('× ' + error.message, true);
+  }
+}
+
+function fillM3() {
+  all('[data-key^="tariff.m3."]').forEach(field => field.value = read(field.dataset.key) ?? '');
+  all('#quarters input').forEach(box => box.checked = settings.tariff.m3.quarters.includes(Number(box.value)));
+  all('[data-windows^="tariff.m3."]').forEach(renderWindows);
 }
 
 function bind() {
@@ -357,6 +442,13 @@ async function init() {
     combos[key] = Combo(root, { placeholder: 'Sensor suchen …', onChange: v => { patch(`entities.${key}`, v); visibility(); } });
     combos[key].set(settings.entities[key]);
   });
+  const operator = settings.grid_operator;
+  combos.operator = Combo($('operator'), { placeholder: 'Netzbetreiber, PLZ oder Ort suchen …', onChange: applyOperator });
+  // Bis die Liste geladen ist, soll der gespeicherte Name statt der Nummer erscheinen.
+  if (operator.id) combos.operator.setItems([{ value: operator.id, label: operator.name }]);
+  combos.operator.set(operator.id);
+  $('netz-refresh').hidden = !operator.id;
+  $('netz-refresh').onclick = () => applyOperator(settings.grid_operator.id);
   bind();
   visibility();
   communityStatus();
@@ -500,7 +592,7 @@ function loadError(text) {
   $('load-error').hidden = false;
 }
 
-init().then(() => { if (location.hash === '#community') $('community').scrollIntoView({ block: 'center' }); })
+init().then(() => { if (['#community', '#netz'].includes(location.hash)) $(location.hash.slice(1)).scrollIntoView({ block: 'center' }); })
   .catch(error => loadError(error.message));
 </script>
 {% endblock %}

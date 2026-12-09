@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.4.17
+- § 14a Modul 3: Netzbetreiber auswählen, Preise (inklusive MwSt.) und Zeitfenster werden aus der Par14a-Database ausgefüllt
+- Zum Jahreswechsel erscheint eine Aufforderung, die Netzentgelte neu abzurufen und zu prüfen
+- Community: kürzerer Hinweistext, was gesendet wird
+
 ## 0.4.16
 - Dashboard und Konfiguration: dezenter Hinweis mit der Bitte, die Kennzahlen anonym zu teilen, solange das Teilen aus ist
 - Konfiguration: Hinweis „Schließe jetzt die Konfiguration ab“ bleibt beim Scrollen sichtbar, neben „Berechnung anstoßen“ steht der Zeitpunkt der letzten Berechnung

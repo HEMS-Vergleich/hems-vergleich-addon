@@ -6,7 +6,8 @@ Möglichkeiten eines Tages ausschöpft.
 **Effizienz** = (Kosten ohne Optimierung − tatsächliche Kosten) / (Kosten ohne Optimierung − optimale Kosten).
 
 Alles wird lokal gerechnet. Nach außen gehen nur Abfragen der Börsenpreise (energy-charts.info) und
-des Wetters (open-meteo.com, Standort auf zwei Nachkommastellen gerundet).
+des Wetters (open-meteo.com, Standort auf zwei Nachkommastellen gerundet). Bei § 14a Modul 3 wird zur
+Auswahl des Netzbetreibers die [Par14a-Database](https://github.com/the78mole/Par14a-Database) abgerufen.
 
 ## So wird gerechnet
 

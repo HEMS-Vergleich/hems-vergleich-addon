@@ -39,7 +39,7 @@ def now_ts():
 
 
 def fingerprint(settings):
-    relevant = {k: v for k, v in settings.items() if k not in ("installation_id", "hems", "community")}
+    relevant = {k: v for k, v in settings.items() if k not in ("installation_id", "hems", "community", "grid_operator")}
     return hashlib.sha1(json.dumps([RULES_VERSION, relevant], sort_keys=True).encode()).hexdigest()[:12]
 
 

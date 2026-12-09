@@ -33,6 +33,8 @@ DEFAULTS = {
         "tiers": {"ht_ct": None, "st_ct": None, "nt_ct": None, "ht_windows": [], "nt_windows": []},
     },
     "feed_in": {"type": "fixed", "ct": 7.8},
+    # Woher die Modul-3-Werte stammen (nur für die Erinnerung zum Jahreswechsel, wird nicht gesendet)
+    "grid_operator": {"id": "", "name": "", "year": None, "status": ""},
     "community": {"share": False},
 }
 

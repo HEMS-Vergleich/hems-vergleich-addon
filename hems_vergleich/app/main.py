@@ -1,8 +1,8 @@
 """HEMS-Vergleich Add-on: Dashboard und Konfiguration.
 
 Alles wird lokal gerechnet. Nach außen gehen Abfragen von Börsenpreisen (energy-charts.info) und Wetter
-(open-meteo.com, mit auf zwei Nachkommastellen gerundetem Standort) sowie, nur nach Opt-in, die
-Kennzahlen an api.hems-vergleich.org (siehe community.py).
+(open-meteo.com, mit auf zwei Nachkommastellen gerundetem Standort), bei § 14a Modul 3 der Abruf der
+Netzentgelt-Datenbank (netz.py, ohne eigene Angaben) sowie, nur nach Opt-in, die Kennzahlen an api.hems-vergleich.org (siehe community.py).
 """
 import json
 import os
@@ -17,6 +17,7 @@ from flask import Flask, jsonify, render_template, request
 import community
 import engine
 import ha
+import netz
 import settings as config
 
 PORT = int(os.environ.get("PORT", "8099"))
@@ -34,7 +35,8 @@ def hems_list():
 def status_context():
     settings = config.load()
     return {"missing": config.missing(settings), "has_results": bool(engine.stored_days()),
-            "sharing": settings["community"]["share"]}
+            "sharing": settings["community"]["share"],
+            "tariff_outdated": netz.outdated(settings), "year": netz.current_year()}
 
 
 @app.get("/")
@@ -61,6 +63,28 @@ def api_set_settings():
     current = config.update(incoming)
     schedule_recompute()
     return jsonify({"ok": True, "missing": config.missing(current)})
+
+
+@app.get("/api/netz")
+def api_netz():
+    try:
+        return jsonify(netz.operators())
+    except netz.Failed as error:
+        return jsonify({"error": str(error)}), 502
+
+
+@app.post("/api/netz/apply")
+def api_netz_apply():
+    """Modul-3-Werte eines Netzbetreibers abrufen und in die Einstellungen übernehmen."""
+    body = request.get_json(silent=True) or {}
+    try:
+        result = netz.tariff_for(body.get("id", ""))
+    except netz.Failed as error:
+        return jsonify({"error": str(error)}), 502
+    result["previous"] = config.load()["tariff"]["m3"]
+    current = config.update({"tariff": {"m3": result["m3"]}, "grid_operator": result["operator"]})
+    schedule_recompute()
+    return jsonify({**result, "missing": config.missing(current)})
 
 
 @app.get("/api/entities")

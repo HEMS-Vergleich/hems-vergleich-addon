@@ -82,6 +82,15 @@
   </div>
   {% if page != 'config' %}<a href="config">Zur Konfiguration →</a>{% endif %}
 </div>
+{% if tariff_outdated %}
+<div id="year-banner" class="banner" role="status" style="position:static">
+  <div>
+    <strong>Neues Jahr: Netzentgelte neu abrufen</strong>
+    <span>Deine Modul-3-Werte stammen aus einem früheren Jahr. Rufe die Werte für {{ year }} ab und prüfe sie.</span>
+  </div>
+  {% if page != 'config' %}<a href="config#netz">Zur Konfiguration →</a>{% endif %}
+</div>
+{% endif %}
 <div id="share-ask" class="share-ask" {% if sharing %}hidden{% endif %}>
   <span>Du hilfst dem Projekt, wenn du deine Kennzahlen anonym mit der Community teilst: Je mehr mitmachen, desto aussagekräftiger wird der Vergleich für alle.</span>
   <a href="{{ '#community' if page == 'config' else 'config#community' }}">{{ 'Zum Schalter' if page == 'config' else 'Jetzt teilen' }} →</a>
