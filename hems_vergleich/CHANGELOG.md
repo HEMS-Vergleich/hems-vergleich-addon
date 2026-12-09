@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.4.17
+## 0.4.18
 - Dashboard: Boxplot passt auf dem Handy ins Layout
 - „Netzbezug“ heißt jetzt „Strombezug“, Erläuterung zum Vorzeichen beim Sensor entfernt
 - Verbrauch: „Auto“ bei einem Auto, „Auto 1“ und „Auto 2“ bei zwei Autos
