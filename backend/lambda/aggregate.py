@@ -111,8 +111,10 @@ def handler(event, context):
         if value is not None:
             contributing.append((record, value))
             points.append(point(record, value, today))
-    # Testinstallationen nur für die Webseite (Übersicht und Punktwolke), nie für Peer-Gruppen der App
+    # Testinstallationen zählen, solange es weniger als DEMO_UNTIL echte gibt: für die Webseite (Übersicht, Punktwolke)
+    # und für die Peer-Gruppen der App (so sieht man von Anfang an eine Auswertung). Gruppen nennen ihre Zahl in "demo".
     web = list(contributing)
+    demos = []
     if show_demo:
         for record in records:
             if record.get("dummy"):
@@ -120,6 +122,7 @@ def handler(event, context):
                 value = peers.efficiency_30d(record, day)
                 if value is not None:
                     web.append((record, value))
+                    demos.append((record, value, day))
                     points.append(point(record, value, day))
 
     ratios = [r for r in (peers.solar_ratio(record, today) for record, _ in contributing) if r is not None]
@@ -136,6 +139,15 @@ def handler(event, context):
         band = peers.solar_band(peers.solar_ratio(record, today), cuts)
         for class_id in peers.class_ids(record["setup"], band):
             by_class7[class_id].append(round(value7))
+    demo_count = defaultdict(int)
+    for record, value, day in demos:
+        band = peers.solar_band(peers.solar_ratio(record, day), cuts)
+        value7 = peers.efficiency_7d(record, day)
+        for class_id in peers.class_ids(record["setup"], band):
+            by_class[class_id].append(value)
+            demo_count[class_id] += 1
+            if value7 is not None:
+                by_class7[class_id].append(round(value7))
     by_hems = defaultdict(list)
     by_devices = defaultdict(list)
     by_tariff = defaultdict(list)
@@ -157,7 +169,7 @@ def handler(event, context):
             published[class_id] = dist
             ranking = sorted(by_class7.get(class_id, []))
             put(f"peers/{class_id}.json", {"class": class_id, "window_days": peers.WINDOW_DAYS,
-                                           "generated_at": int(now), **dist,
+                                           "generated_at": int(now), **dist, "demo": demo_count.get(class_id, 0),
                                            # Rangliste: anonyme 7-Tage-Werte (ganze Prozent), nur ab Mindestgröße
                                            "e7": ranking if len(ranking) >= peers.MIN_GROUP else None})
     put("peers/index.json", {"generated_at": int(now), "solar_cuts": cuts,

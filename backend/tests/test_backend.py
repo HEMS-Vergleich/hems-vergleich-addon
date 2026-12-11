@@ -303,6 +303,28 @@ def test_points_potential_and_demo(aws):
     aggregate.DEMO_UNTIL = 20
 
 
+def test_demo_counts_for_peer_groups_until_enough_real(aws):
+    ingest, aggregate = load("ingest"), load("aggregate")
+    post(ingest, make_report(install="1" * 32))
+    record = json.loads(aws.get_object(Bucket="test-bucket", Key="installations/" + "1" * 32 + ".json")["Body"].read())
+    for i in range(4):
+        demo = copy.deepcopy(record)
+        demo["dummy"] = True
+        demo["hems"] = "Sonstige"
+        demo["days"] = {k.replace("2026", "2025", 1): v for k, v in record["days"].items()}
+        aws.put_object(Bucket="test-bucket", Key="installations/d" + str(i) * 31 + ".json", Body=json.dumps(demo))
+    aggregate.handler({}, None)
+    group = public(aws, "peers/all.json")
+    assert group["n"] == 5 and group["demo"] == 4          # 1 echte + 4 Testinstallationen ergeben eine Gruppe
+    assert public(aws, "peers/index.json")["classes"]["all"] == 5
+    # ab genug echten Installationen fallen die Testdaten aus den Gruppen heraus, die Gruppe verschwindet
+    aggregate.DEMO_UNTIL = 1
+    aggregate.handler({}, None)
+    with pytest.raises(Exception):
+        public(aws, "peers/all.json")
+    aggregate.DEMO_UNTIL = 20
+
+
 def test_carry_forward(aws):
     from datetime import date, timedelta
     peers, potential = load("peers"), load("potential")

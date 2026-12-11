@@ -66,6 +66,7 @@
   <p class="hint">Effizienz der letzten 30 Tage, sortiert nach Median. Dünne Linie: mittlere 80 % der Haushalte, Balken: mittlere Hälfte, Strich: Median.<span id="own-legend"></span></p>
   <div id="boxplot"></div>
   <p class="hint">Mehr dazu, auch zur Auswertung für dein Setup, auf <a href="https://hems-vergleich.org/index.html#daten" target="_blank" rel="noopener">hems-vergleich.org</a>.</p>
+  <p class="hint" id="demo-note" hidden></p>
 </div>
 
 <div id="content" hidden>
@@ -386,6 +387,9 @@ function renderBoxplot(info) {
     box.textContent = 'Die Vergleichsdaten sind gerade nicht erreichbar.';
     return;
   }
+  const demo = overview.demo || 0;
+  $('demo-note').hidden = !demo;
+  $('demo-note').textContent = demo ? `Darin enthalten sind ${demo} ausgedachte Testinstallationen, damit du siehst, wie die Auswertung funktioniert. Sie verschwinden automatisch, sobald 20 echte Haushalte mitmachen.` : '';
   const rows = [{ name: 'Alle Haushalte', total: true, ...overview.efficiency }, ...(overview.by_hems || [])];
   const table = document.createElement('table');
   table.className = 'boxplot';
@@ -426,11 +430,7 @@ async function loadCommunity() {
         <div class="hint">der ${peer.n} Vergleichssysteme (${groupName(peer.class)}) liegen unter deiner Effizienz von ${de(peer.own, 0)} %. Median der Gruppe: ${de(peer.q[9], 0)} %, mittlere Hälfte ${de(peer.q[4], 0)} bis ${de(peer.q[14], 0)} %.</div>`);
     } else if (peer) {
       parts.push('<div class="hint">Für deine Effizienz der letzten 7 Tage liegt noch kein Wert vor.</div>');
-    } else {
-      parts.push('<div class="hint">Noch zu wenige vergleichbare Systeme. Eine Gruppe wird ab 5 Teilnehmern angezeigt.</div>');
     }
-    const o = info.overview;
-    parts.push(`<p class="hint">${o.contributing} von ${o.installations} Installationen sind in der Auswertung (letzte ${o.window_days} Tage)${o.efficiency ? `, Median ${de(o.efficiency.p50, 0)} %` : ''}.${info.stale ? ' Die Auswertung wird gerade aktualisiert.' : ''}</p>`);
     box.innerHTML = parts.join('');
     showLeaderboard(info.ranking);
   } catch { $('community').hidden = true; }

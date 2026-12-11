@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.19
+- Community-Vergleich: Solange es weniger als 20 echte Installationen gibt, zählen die Testinstallationen auch für die Vergleichsgruppen. Du siehst deine Position also von Anfang an, eine Fußnote nennt die Testsysteme. Die Texte „Noch zu wenige vergleichbare Systeme“ und „x von y Installationen sind in der Auswertung“ entfallen
+
 ## 0.4.18
 - Dashboard: Boxplot passt auf dem Handy ins Layout
 - „Netzbezug“ heißt jetzt „Strombezug“, Erläuterung zum Vorzeichen beim Sensor entfernt

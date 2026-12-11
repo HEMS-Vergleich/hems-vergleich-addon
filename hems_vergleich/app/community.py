@@ -181,7 +181,8 @@ def refresh_stats(candidates, since, sleep=time.sleep):
     for class_id in candidates or ["all"]:
         if index.get(class_id, 0) >= 5:
             dist = _get(f"/data/v1/peers/{class_id}.json", stamp)
-            peer = {"class": class_id, "n": dist["n"], "q": dist["q"], "window_days": dist.get("window_days", 30)}
+            peer = {"class": class_id, "n": dist["n"], "q": dist["q"], "window_days": dist.get("window_days", 30),
+                    "demo": dist.get("demo", 0)}
             break
     return {"fetched_at": time.time(), "generated_at": stamp, "stale": stale,
             "overview": _get("/data/v1/overview.json", stamp), "peer": peer}
