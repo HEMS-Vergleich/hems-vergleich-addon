@@ -101,10 +101,17 @@
 // Der Banner bleibt beim Scrollen direkt unter der (mehrzeiligen) Kopfleiste sichtbar.
 (() => {
   const header = document.querySelector('header');
-  const fit = () => document.documentElement.style.setProperty('--header-h', header.offsetHeight + 'px');
+  const banner = document.getElementById('banner');
+  const fit = () => {
+    const root = document.documentElement.style;
+    root.setProperty('--header-h', header.offsetHeight + 'px');
+    // Höhe darunter klebender Elemente: Kopfleiste plus sichtbarer Banner (für die Tagesleiste).
+    const b = banner && banner.offsetParent ? banner.offsetHeight + 8 : 0;
+    root.setProperty('--sticky-h', (header.offsetHeight + b) + 'px');
+  };
   fit();
   window.addEventListener('resize', fit);
-  if (window.ResizeObserver) new ResizeObserver(fit).observe(header);
+  if (window.ResizeObserver) { const ro = new ResizeObserver(fit); ro.observe(header); if (banner) ro.observe(banner); }
 })();
 </script>
 </body>

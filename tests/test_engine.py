@@ -230,3 +230,39 @@ def test_single_wallbox_never_charges_two_cars_at_once_and_swaps_at_most_twice()
     assert all(not (a > 1e-6 and b > 1e-6) for a, b in zip(r["ev"], r["ev2"]))
     for key in ("ev", "ev2"):
         assert sum(r[key]) * DT == pytest.approx(20 / o.EV_ETA, rel=1e-3)
+
+
+def test_aggregate_sums_days_and_weights_efficiency(tmp_path, monkeypatch):
+    import json
+    from datetime import date
+
+    import engine
+
+    monkeypatch.setattr(engine, "DAYS_DIR", str(tmp_path))
+    monkeypatch.setattr(engine.config, "load", lambda: {})
+    fp = engine.fingerprint({})
+
+    def write(day, ref, act, opt, price, complete=True, fingerprint=fp):
+        kpi = {"cost_reference": ref, "cost_actual": act, "cost_optimum": opt, "import_kwh": 10.0,
+               "pv_kwh": None, "hp_kwh": 2.0}
+        (tmp_path / f"{day}.json").write_text(json.dumps({"complete": complete, "fingerprint": fingerprint, "kpi": kpi,
+                                                          "series": {"price": [price, price, None]}}))
+
+    write("2026-12-01", 10.0, 8.0, 6.0, 0.30)     # Potenzial 4, erreicht 2
+    write("2026-12-02", 5.0, 3.0, 4.0, 0.20)      # Potenzial 1, erreicht 2
+    write("2026-12-03", 9.0, 9.0, 9.0, 0.25, complete=False)   # zählt nicht
+    write("2026-12-04", 9.0, 9.0, 9.0, 0.25, fingerprint="alt")  # zählt nicht
+    write("2027-01-01", 9.0, 8.0, 7.0, 0.25)      # anderer Monat
+
+    month = engine.aggregate("month", date(2026, 12, 15))
+    assert (month["from"], month["to"], month["days"]) == ("2026-12-01", "2026-12-31", 2)
+    assert month["kpi"]["cost_reference"] == 15.0 and month["kpi"]["import_kwh"] == 20.0
+    assert "pv_kwh" not in month["kpi"]
+    assert month["efficiency"] == pytest.approx(80.0)          # (15-11)/(15-10)
+    assert month["price_avg"] == 25.0
+    assert [b["label"] for b in month["buckets"]] == ["2026-12-01", "2026-12-02"]
+    week = engine.aggregate("week", date(2026, 12, 2))
+    assert (week["from"], week["to"]) == ("2026-11-30", "2026-12-06") and week["days"] == 2
+    year = engine.aggregate("year", date(2026, 6, 1))
+    assert year["days"] == 2 and [b["label"] for b in year["buckets"]] == ["2026-12"]
+    assert engine.aggregate("month", date(2025, 1, 1))["efficiency"] is None

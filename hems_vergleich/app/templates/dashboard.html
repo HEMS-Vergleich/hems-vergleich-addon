@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <style>
-  .daynav { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; margin-bottom:var(--space-4); }
+  .daynav { position:sticky; top:var(--sticky-h, 64px); z-index:10; display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; margin:0 calc(var(--space-2) * -1) var(--space-4); padding:var(--space-2); background:var(--bg, var(--surface-sunken)); border-bottom:1px solid transparent; }
   .daynav input { width:auto; }
   .daynav button { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
   .daynav button:disabled { opacity:.4; cursor:default; }
@@ -29,6 +29,12 @@
   .panel h3.sub { margin:var(--space-4) 0 var(--space-1); font:600 15px/22px var(--font-sans); }
   .savings { margin-bottom:var(--space-2); }
   .savings .small { color:var(--success); }
+  .gain-tile { padding:var(--space-4) var(--space-5, 20px); border-radius:var(--radius-lg); background:color-mix(in srgb, var(--success) 12%, var(--surface)); border:1px solid color-mix(in srgb, var(--success) 35%, var(--border)); text-align:center; }
+  .gain-tile .label { font:600 14px/20px var(--font-sans); color:var(--success); text-transform:uppercase; letter-spacing:.06em; }
+  .gain-tile .value { font:700 clamp(44px, 12vw, 72px)/1.1 var(--font-display); color:var(--success); margin:var(--space-1) 0; }
+  .gain-tile .value.cheer { font-size:clamp(24px, 6vw, 36px); }
+  .gain-tile .hint { margin:0; }
+  .card .gain { color:var(--success); font-weight:700; }
   #boxplot { overflow-x:auto; }
   .boxplot { width:100%; border-collapse:collapse; table-layout:fixed; }
   .boxplot th:nth-child(2) { width:42%; }
@@ -44,15 +50,38 @@
   .boxplot tr.own td:first-child::after { content:' (deins)'; color:var(--text-muted); font-weight:400; }
   .boxplot svg { display:block; width:100%; height:22px; }
   .boxplot tr:focus-visible, .boxplot tr:hover { background:var(--surface-sunken); }
+  .lb { display:flex; align-items:center; gap:var(--space-4); }
+  .lb .badge { flex:none; width:64px; text-align:center; }
+  .lb .badge svg { display:block; width:56px; height:56px; margin:0 auto; }
+  .lb .badge b { display:block; margin-top:2px; font:600 12px/16px var(--font-sans); color:var(--text-muted); }
+  .lb .txt { min-width:0; }
+  .seg { display:inline-flex; }
+  .seg button { border-radius:0; margin-left:-1px; }
+  .seg button:first-child { border-radius:var(--radius-md) 0 0 var(--radius-md); margin-left:0; }
+  .seg button:last-child { border-radius:0 var(--radius-md) var(--radius-md) 0; }
+  .seg button[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+  .range-label { font:600 15px/24px var(--font-sans); min-width:9em; text-align:center; }
+  #content[data-mode="day"] .range-only, #content:not([data-mode="day"]) .day-only { display:none; }
+  /* Effizienz-Kacheln bleiben bei Tag und Woche, bei Monat und Jahr zeigen sie den Zeitraum */
+  #content[data-mode="day"] .range-hero, #content[data-mode="week"] .range-hero,
+  #content[data-mode="month"] .hero-keep, #content[data-mode="year"] .hero-keep { display:none; }
+  .bars rect { shape-rendering:crispEdges; }
   .cta.disabled { background:var(--border); color:var(--text-muted); cursor:not-allowed; pointer-events:none; }
   .cta.disabled:hover { filter:none; }
 </style>
 
 <h1>Dashboard</h1>
 <div class="daynav">
-  <button type="button" id="prev" aria-label="Vorheriger Tag">‹</button>
+  <div class="seg" id="periods" role="group" aria-label="Zeitraum">
+    <button type="button" data-mode="day" aria-pressed="true">Tag</button>
+    <button type="button" data-mode="week" aria-pressed="false">Woche</button>
+    <button type="button" data-mode="month" aria-pressed="false">Monat</button>
+    <button type="button" data-mode="year" aria-pressed="false">Jahr</button>
+  </div>
+  <button type="button" id="prev" aria-label="Zurück">‹</button>
   <input type="date" id="date" aria-label="Tag">
-  <button type="button" id="next" aria-label="Nächster Tag">›</button>
+  <span class="range-label" id="range-label" hidden></span>
+  <button type="button" id="next" aria-label="Vor">›</button>
   <button type="button" id="today">Heute</button>
   <span class="hint" id="state" role="status"></span>
 </div>
@@ -62,15 +91,43 @@
   <h2>Community-Vergleich</h2>
   <div id="savings" class="savings"></div>
   <div id="community-body"></div>
+  <div id="leaderboard" hidden>
+    <h3 class="sub">Leaderboard</h3>
+    <div id="leaderboard-body"></div>
+    <svg id="leaderboard-chart" viewBox="0 0 300 60" width="100%" height="60" role="img" aria-label="Verlauf deiner Platzierung" hidden></svg>
+  </div>
   <h3 class="sub">Welches HEMS schneidet gut ab?</h3>
-  <p class="hint">Effizienz der letzten 30 Tage, sortiert nach Median. Dünne Linie: mittlere 80 % der Haushalte, Balken: mittlere Hälfte, Strich: Median.<span id="own-legend"></span></p>
+  <p class="hint">Effizienz der letzten 30 Tage</p>
   <div id="boxplot"></div>
   <p class="hint">Mehr dazu, auch zur Auswertung für dein Setup, auf <a href="https://hems-vergleich.org/index.html#daten" target="_blank" rel="noopener">hems-vergleich.org</a>.</p>
   <p class="hint" id="demo-note" hidden></p>
 </div>
 
-<div id="content" hidden>
-  <div class="panel hero">
+<div id="content" data-mode="day" hidden>
+  <div class="panel hero range-hero">
+    <div>
+      <div class="big" id="range-eff">–</div>
+      <div class="caption">Effizienz deines HEMS</div>
+      <div class="hint" id="range-note"></div>
+    </div>
+    <div>
+      <div class="small" id="range-price">–</div>
+      <div class="caption">Ø Strompreis</div>
+      <div class="hint">Mittelwert über alle Stunden des Zeitraums</div>
+    </div>
+  </div>
+  <div class="panel range-only">
+    <h2>Stromkosten</h2>
+    <div class="legend">
+      <span><i class="area" style="border-top-color:var(--chart-netz);background:var(--chart-netz)"></i>Gemessen</span>
+      <span><i class="area" style="background:var(--chart-pv)"></i>Optimum</span>
+      <span><i class="area" style="border-top-color:var(--border-strong);background:var(--border-strong)"></i>Ohne Optimierung</span>
+    </div>
+    <div class="chart" id="range-cost"></div>
+    <h2 style="margin-top:var(--space-4)">Strompreis</h2>
+    <div class="chart" id="range-prices"></div>
+  </div>
+  <div class="panel hero hero-keep">
     <div>
       <div class="big" id="week">–</div>
       <div class="caption">Effizienz deines HEMS</div>
@@ -83,7 +140,7 @@
     </div>
   </div>
 
-  <div class="panel">
+  <div class="panel day-only">
     <h2>Strombezug und Einspeisung</h2>
     <div class="legend">
       <span><i class="line"></i>Gemessen</span>
@@ -95,9 +152,10 @@
     <div class="chart" id="chart-price"></div>
   </div>
 
+  <h2 id="cards-title" style="margin:0 0 var(--space-3)">Kennzahlen</h2>
   <div class="cards" id="cards"></div>
 
-  <div class="panel">
+  <div class="panel day-only">
     <details>
       <summary>Stundenwerte und optimaler Fahrplan</summary>
       <div class="scroll"><table id="table"></table></div>
@@ -124,11 +182,6 @@
   </div>
 </div>
 
-<div class="panel" id="leaderboard" hidden>
-  <h2>Leaderboard</h2>
-  <div id="leaderboard-body"></div>
-  <svg id="leaderboard-chart" viewBox="0 0 300 60" width="100%" height="60" role="img" aria-label="Verlauf deiner Platzierung" hidden></svg>
-</div>
 
 
 <script>
@@ -197,11 +250,29 @@ function render(week) {
   clearTimeout(retry);
   if (week.recomputing && !week.days) retry = setTimeout(() => load(current === latest ? '' : current), 10000);
 
+  // Überschrift der Kennzahlen: Heute (bis Uhrzeit), Gestern oder Datum
+  const ymd = (d) => d.toLocaleDateString('sv-SE', { timeZone: data.time_zone });
+  const dayStr = ymd(new Date(data.series.time[0] * 1000));
+  const yest = new Date(Date.now() - 86400000);
+  const when = isToday ? `Heute bis ${until} Uhr`
+    : dayStr === ymd(yest) ? 'Gestern'
+    : new Date(data.series.time[0] * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: data.time_zone });
+  $('cards-title').textContent = `Kennzahlen für ${when}`;
+
+  renderCards(k);
+
+  charts();
+  table();
+  const m = data.hp_model;
+  $('assumptions').textContent = (m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '');
+}
+
+function renderCards(k) {
   const card = (label, value, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${sub || ''}</div></div>`;
   $('cards').innerHTML = [
     card('Stromkosten', `${de(k.cost_actual, 2)} €`, 'gemessen, Bezug minus Einspeiseerlös'),
-    card('Optimum', `${de(k.cost_optimum, 2)} €`, `Abstand ${de(k.cost_actual - k.cost_optimum, 2)} €`),
-    card('Ohne Optimierung', `${de(k.cost_reference, 2)} €`, `gespart: ${de(k.cost_reference - k.cost_actual, 2)} €`),
+    card('Optimum', `${de(k.cost_optimum, 2)} €`, `<strong class="gain">Sparpotential ${de(k.cost_actual - k.cost_optimum, 2)} €</strong>`),
+    card('Ohne Optimierung', `${de(k.cost_reference, 2)} €`, `bereits gespart: ${de(k.cost_reference - k.cost_actual, 2)} €`),
     card('Verbrauch', `${de(k.consumption_kwh)} kWh`, (() => {
       const two = k.ev2_home_kwh != null;   // mit zwei Autos Auto 1 und Auto 2, sonst nur Auto
       const car = two ? 'Auto 1' : 'Auto';
@@ -215,11 +286,6 @@ function render(week) {
     card('Einspeisung', `${de(k.export_kwh)} kWh`, `Optimum: ${de(k.export_optimum_kwh)} kWh`),
     k.pv_kwh != null ? card('PV-Erzeugung', `${de(k.pv_kwh)} kWh`) : ''
   ].join('');
-
-  charts();
-  table();
-  const m = data.hp_model;
-  $('assumptions').textContent = (m ? `Wärmepumpe: Tagesmittel ${de(m.mean_temperature)} °C, Heizbedarf geeicht mit ${m.degree_days_year} Heizgradtagen pro Jahr (Heizgrenze 17 °C, ${m.climate_source}). Der Tagesbedarf ist geschätzt, der übrige Verbrauch gilt als Haushaltsstrom (Standardlastprofil BDEW H25).` : '');
 }
 
 function niceStep(range) {
@@ -308,12 +374,164 @@ function table() {
     '</tbody>';
 }
 
-$('prev').onclick = () => load(shift(current, -1));
-$('next').onclick = () => load(shift(current, 1));
-$('today').onclick = () => load('');
+// Zeitraum: Tag, Woche, Monat, Jahr. Woche bis Jahr rechnen nichts neu, sie addieren die gespeicherten Tage.
+let mode = 'day', rangeData = null, rangeAnchor = '';
+const MODE_LABEL = { day: 'Heute', week: 'Diese Woche', month: 'Dieser Monat', year: 'Dieses Jahr' };
+const fmtDay = (day, opts) => new Date(day + 'T12:00:00').toLocaleDateString('de-DE', opts);
+
+function shiftRange(day, offset) {
+  const d = new Date(day + 'T12:00:00');
+  if (mode === 'week') d.setDate(d.getDate() + 7 * offset);
+  else if (mode === 'month') { d.setDate(1); d.setMonth(d.getMonth() + offset); }
+  else d.setFullYear(d.getFullYear() + offset, 0, 1);
+  return iso(d);
+}
+
+function isoWeek(day) {
+  const d = new Date(day + 'T12:00:00');
+  d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
+  const first = new Date(d.getFullYear(), 0, 4);
+  return 1 + Math.round(((d - first) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
+}
+
+function rangeTitle(r) {
+  if (r.period === 'week') {
+    const f = fmtDay(r.from, { day: 'numeric', month: 'numeric' }), t = fmtDay(r.to, { day: 'numeric', month: 'numeric', year: 'numeric' });
+    return `KW ${isoWeek(r.from)} · ${f}–${t}`;
+  }
+  if (r.period === 'month') return fmtDay(r.from, { month: 'long', year: 'numeric' });
+  return fmtDay(r.from, { year: 'numeric' });
+}
+
+function setMode(next) {
+  mode = next;
+  document.querySelectorAll('#periods button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  $('content').dataset.mode = mode;
+  $('date').hidden = mode !== 'day';
+  $('range-label').hidden = mode === 'day';
+  $('today').textContent = MODE_LABEL[mode];
+  rangeAnchor = current || latest;
+  if (mode === 'day') load(current);
+  else loadRange();
+}
+
+async function loadRange() {
+  const mine = ++request;
+  $('state').textContent = 'Lädt …';
+  try {
+    const reply = await fetch(`api/range?period=${mode}&date=${rangeAnchor || ''}`);
+    const body = await reply.json();
+    if (mine !== request) return;
+    if (!reply.ok) throw new Error(body.error);
+    rangeData = body;
+    $('state').textContent = '';
+    $('range-label').textContent = rangeTitle(body);
+    $('next').disabled = latest !== '' && body.to >= latest;
+    renderRange();
+  } catch (error) {
+    if (mine !== request) return;
+    $('state').textContent = '';
+    $('note').textContent = error.message || 'Laden fehlgeschlagen.';
+    $('note').hidden = false;
+    $('content').hidden = true;
+  }
+}
+
+function renderRange() {
+  const r = rangeData;
+  if (!r) return;
+  const empty = !r.days;
+  $('note').textContent = empty ? 'Für diesen Zeitraum gibt es noch keine ausgewerteten Tage.' : '';
+  $('note').hidden = !empty;
+  $('content').hidden = empty;
+  if (empty) return;
+  const k = r.kpi;
+  const title = rangeTitle(r);
+  $('cards-title').textContent = `Kennzahlen für ${title}`;
+  $('range-eff').textContent = r.efficiency == null ? '–' : `${de(r.efficiency, 0)} %`;
+  const potential = k.cost_reference - k.cost_optimum, achieved = k.cost_reference - k.cost_actual;
+  const until = latest && latest < r.to ? latest : r.to;   // laufende Zeiträume nur bis heute zählen
+  const elapsed = Math.round((new Date(until + 'T12:00:00') - new Date(r.from + 'T12:00:00')) / 86400000) + 1;
+  $('range-note').textContent = `${r.days} von ${elapsed} Tagen ausgewertet` +
+    (r.efficiency != null ? `, ${de(achieved, 2)} € von ${de(potential, 2)} € möglich` : ', kaum etwas zu optimieren');
+  $('range-price').textContent = r.price_avg == null ? '–' : `${de(r.price_avg, 1)} ct/kWh`;
+  renderCards(k);
+  drawRange();
+}
+
+// Balken je Tag (Woche, Monat) oder je Monat (Jahr); fehlende Tage bleiben leer.
+function slotsOf(r) {
+  const byLabel = new Map(r.buckets.map(b => [b.label, b]));
+  const out = [];
+  if (r.period === 'year') {
+    for (let m = 1; m <= 12; m++) {
+      const label = `${r.from.slice(0, 4)}-${String(m).padStart(2, '0')}`;
+      out.push({ label, text: fmtDay(label + '-01', { month: 'short' }), full: fmtDay(label + '-01', { month: 'long', year: 'numeric' }), bucket: byLabel.get(label) });
+    }
+  } else {
+    for (let d = r.from; d <= r.to; d = shift(d, 1)) {
+      out.push({ label: d, text: r.period === 'week' ? fmtDay(d, { weekday: 'short' }) : String(Number(d.slice(8))),
+        full: fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), bucket: byLabel.get(d) });
+    }
+  }
+  return out;
+}
+
+function barChart(box, slots, series, unit, digits, height) {
+  const width = Math.max(300, box.clientWidth), left = 44, right = 8, top = 16, bottom = 22;
+  const values = slots.flatMap(s => s.bucket ? series.map(l => l.get(s.bucket)) : []).filter(v => v != null);
+  let lo = Math.min(0, ...values), hi = Math.max(0, ...values);
+  if (!values.length) { lo = 0; hi = 1; }
+  if (hi - lo < 0.1) hi = lo + 1;
+  const step = niceStep(hi - lo);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const y = v => top + (height - top - bottom) * (hi - v) / (hi - lo);
+  const slot = (width - left - right) / slots.length, gap = Math.min(4, slot * 0.2);
+  const w = (slot - gap) / series.length;
+  let svg = '';
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    svg += `<line class="${Math.abs(v) < step / 2 ? 'zero' : 'grid'}" x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}"/><text x="${left - 6}" y="${y(v) + 4}" text-anchor="end">${de(v, step < 1 ? 1 : 0)}</text>`;
+  }
+  svg += `<text x="2" y="10">${unit}</text><g class="bars">`;
+  const every = Math.ceil(slots.length / Math.max(4, Math.floor(width / 38)));
+  slots.forEach((s, i) => {
+    const x0 = left + slot * i + gap / 2;
+    if (i % every === 0) svg += `<text x="${x0 + slot / 2 - gap / 2}" y="${height - 6}" text-anchor="middle">${s.text}</text>`;
+    if (!s.bucket) return;
+    const tip = `${s.full}\n` + series.map(l => `${l.name}: ${de(l.get(s.bucket), digits)} ${unit}`).join('\n');
+    series.forEach((l, j) => {
+      const v = l.get(s.bucket);
+      if (v == null) return;
+      const top0 = Math.min(y(v), y(0)), h = Math.abs(y(v) - y(0));
+      svg += `<rect x="${(x0 + w * j).toFixed(1)}" y="${top0.toFixed(1)}" width="${Math.max(1, w - 1).toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${l.color}"><title>${tip}</title></rect>`;
+    });
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${series.map(l => l.name).join(', ')}">${svg}</g></svg>`;
+}
+
+function drawRange() {
+  if (!rangeData || !rangeData.days) return;
+  const slots = slotsOf(rangeData);
+  barChart($('range-cost'), slots, [
+    { name: 'Gemessen', color: 'var(--chart-netz)', get: b => b.kpi.cost_actual },
+    { name: 'Optimum', color: 'var(--chart-pv)', get: b => b.kpi.cost_optimum },
+    { name: 'Ohne Optimierung', color: 'var(--border-strong)', get: b => b.kpi.cost_reference }], '€', 2, 240);
+  barChart($('range-prices'), slots, [{ name: 'Ø Preis', color: 'var(--text-muted)', get: b => b.price_avg }], 'ct/kWh', 1, 200);
+}
+
+document.querySelectorAll('#periods button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+$('prev').onclick = () => {
+  if (mode === 'day') return load(shift(current, -1));
+  rangeAnchor = shiftRange(rangeData ? rangeData.from : rangeAnchor, -1); loadRange();
+};
+$('next').onclick = () => {
+  if (mode === 'day') return load(shift(current, 1));
+  rangeAnchor = shiftRange(rangeData ? rangeData.from : rangeAnchor, 1); loadRange();
+};
+$('today').onclick = () => { if (mode === 'day') return load(''); rangeAnchor = latest; loadRange(); };
 $('date').onchange = () => $('date').value && load($('date').value);
 let resize;
-window.addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(charts, 150); });
+window.addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(() => mode === 'day' ? charts() : drawRange(), 150); });
 load('');
 
 const DEVICE_NAMES = { pv: 'PV', bat: 'Speicher', hp: 'Wärmepumpe', ev: 'E-Auto' };
@@ -343,23 +561,24 @@ function renderSavings(info) {
   const box = $('savings');
   const everyone = info.public && info.public.all;
   const top = everyone ? Number(everyone.q[18]) : null;
+  const tile = (label, value, hint, cls = '') => `<div class="gain-tile"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="hint">${hint}</div></div>`;
   if (!info.share) {
     box.innerHTML = teaser('Wie viel kannst du mit einem besseren HEMS sparen?',
       'Dein Wert erscheint, sobald du deine Kennzahlen teilst. Die Zahlen im Hintergrund sind ein Platzhalter.',
-      '<div class="small">etwa 3,20 €</div><div class="hint">mehr Ersparnis in den letzten 7 Tagen, wenn dein HEMS so effizient wäre wie die besten 5 %.</div>');
+      tile('Dein Sparpotential', '+ 3,20 €', 'mehr Ersparnis in den letzten 7 Tagen, wenn dein HEMS so effizient wäre wie die besten 5 %.'));
     return;
   }
   const own = info.own_efficiency, potential = info.week && info.week.potential_eur;
   if (top == null || own == null || potential == null) { box.innerHTML = ''; return; }
   if (own >= top) {
-    box.innerHTML = `<div class="small">Glückwunsch, dein HEMS ist effizient.</div>
-      <div class="hint">Mit ${de(own, 0)} % gehörst du zu den besten 5 % (ab ${de(top, 0)} %).</div>`;
+    box.innerHTML = tile('Dein Sparpotential', 'Glückwunsch, dein HEMS ist effizient.',
+      `Mit ${de(own, 0)} % gehörst du zu den besten 5 % (ab ${de(top, 0)} %).`, 'cheer');
     return;
   }
   const extra = (top - own) / 100 * potential;
   const days = info.week.days || 7;
-  box.innerHTML = `<div class="small">+ ${de(extra, 2)} €</div>
-    <div class="hint">mehr Ersparnis in den letzten ${days} Tagen, wenn dein HEMS so effizient wäre wie die besten 5 % (ab ${de(top, 0)} % statt deiner ${de(own, 0)} %). Grob auf ein Jahr gerechnet etwa ${de(extra * 365 / days, 0)} €, ohne Berücksichtigung der Jahreszeit.</div>`;
+  box.innerHTML = tile('Dein Sparpotential', `+ ${de(extra, 2)} €`,
+    `mehr Ersparnis in den letzten ${days} Tagen, wenn dein HEMS so effizient wäre wie die besten 5 %.`);
 }
 
 // Boxplot wie auf hems-vergleich.org: Linie p10 bis p90, Balken p25 bis p75, Strich Median, gelber Strich = du.
@@ -382,14 +601,13 @@ function renderBoxplot(info) {
   const box = $('boxplot');
   const overview = (info.public && info.public.overview) || info.overview;
   const own = info.share ? info.own_efficiency : null;   // ohne Teilen keine eigene Position
-  $('own-legend').textContent = own != null ? ' Gelber Strich: deine Effizienz der letzten 7 Tage.' : '';
   if (!overview || !overview.efficiency) {
     box.textContent = 'Die Vergleichsdaten sind gerade nicht erreichbar.';
     return;
   }
   const demo = overview.demo || 0;
   $('demo-note').hidden = !demo;
-  $('demo-note').textContent = demo ? `Darin enthalten sind ${demo} ausgedachte Testinstallationen, damit du siehst, wie die Auswertung funktioniert. Sie verschwinden automatisch, sobald 20 echte Haushalte mitmachen.` : '';
+  $('demo-note').textContent = demo ? `Da der Datensatz noch klein ist, sind ${demo} erfundene Installationen enthalten.` : '';
   const rows = [{ name: 'Alle Haushalte', total: true, ...overview.efficiency }, ...(overview.by_hems || [])];
   const table = document.createElement('table');
   table.className = 'boxplot';
@@ -400,7 +618,8 @@ function renderBoxplot(info) {
     const tr = document.createElement('tr');
     tr.className = (row.total ? 'total ' : '') + (mine && !row.total ? 'own' : '');
     tr.tabIndex = 0;
-    const text = `${row.name}: Median ${de(row.p50, 0)} %, mittlere Hälfte ${de(row.p25, 0)} bis ${de(row.p75, 0)} %, mittlere 80 % ${de(row.p10, 0)} bis ${de(row.p90, 0)} %, ${row.n} Haushalte`;
+    const text = `${row.name}: Median ${de(row.p50, 0)} %, mittlere Hälfte ${de(row.p25, 0)} bis ${de(row.p75, 0)} %, mittlere 80 % ${de(row.p10, 0)} bis ${de(row.p90, 0)} %, ${row.n} Haushalte` +
+      (mine ? `, gelber Strich: deine Effizienz der letzten 7 Tage ${de(own, 0)} %` : '');
     tr.title = text; tr.setAttribute('aria-label', text);
     const name = document.createElement('td'); name.textContent = row.name;
     const bar = document.createElement('td'); bar.className = 'bar'; bar.innerHTML = barSvg(row, mine ? own : null);
@@ -422,18 +641,27 @@ async function loadCommunity() {
     if (!info.share) { box.innerHTML = ''; return; }
     if (info.last_error) { box.textContent = 'Senden fehlgeschlagen: ' + info.last_error; return; }
     if (!info.overview) { box.textContent = 'Der Vergleich erscheint nach dem ersten Senden.'; return; }
-    const parts = [];
-    const peer = info.peer;
-    if (peer && peer.rank != null) {
-      const rank = Math.round(peer.rank);
-      parts.push(`<div class="small">${rank < 10 ? 'unter 10' : rank > 90 ? 'über 90' : 'etwa ' + rank} %</div>
-        <div class="hint">der ${peer.n} Vergleichssysteme (${groupName(peer.class)}) liegen unter deiner Effizienz von ${de(peer.own, 0)} %. Median der Gruppe: ${de(peer.q[9], 0)} %, mittlere Hälfte ${de(peer.q[4], 0)} bis ${de(peer.q[14], 0)} %.</div>`);
-    } else if (peer) {
-      parts.push('<div class="hint">Für deine Effizienz der letzten 7 Tage liegt noch kein Wert vor.</div>');
-    }
-    box.innerHTML = parts.join('');
+    box.innerHTML = '';
     showLeaderboard(info.ranking);
   } catch { $('community').hidden = true; }
+}
+
+// Abzeichen nach Anteil der Gruppe, den du übertriffst (Perzentil).
+function badgeFor(pct) {
+  if (pct >= 95) return {name: 'Gold', fill: '#f2c230', edge: '#b8860b', star: true};
+  if (pct >= 85) return {name: 'Silber', fill: '#c9ced6', edge: '#7d8794', star: true};
+  if (pct >= 70) return {name: 'Bronze', fill: '#d28f5a', edge: '#8a5126', star: true};
+  if (pct >= 50) return {name: 'Solide Mitte', fill: 'none', edge: '#8a93a0', star: false};
+  return {name: 'Trostpreis', fill: 'none', edge: '#8a93a0', star: false, small: true};
+}
+function badgeSvg(b) {
+  const ribbon = b.star ? `<path d="M20 30 L14 54 L24 48 L30 56 L34 34Z" fill="${b.edge}" opacity=".55"/><path d="M44 30 L50 54 L40 48 L34 56 L30 34Z" fill="${b.edge}" opacity=".35"/>` : '';
+  const dash = b.fill === 'none' ? ' stroke-dasharray="3 3"' : '';
+  const mark = b.star
+    ? `<path d="M32 12 l3.6 7.4 8.1 1.1 -5.9 5.7 1.4 8.1 -7.2 -3.9 -7.2 3.9 1.4 -8.1 -5.9 -5.7 8.1 -1.1z" fill="#fff" opacity=".9"/>`
+    : b.small ? `<path d="M24 28 q8 8 16 0" fill="none" stroke="${b.edge}" stroke-width="2.5" stroke-linecap="round"/><circle cx="25" cy="21" r="2" fill="${b.edge}"/><circle cx="39" cy="21" r="2" fill="${b.edge}"/>`
+    : `<path d="M22 28 h20" stroke="${b.edge}" stroke-width="2.5" stroke-linecap="round"/><circle cx="25" cy="21" r="2" fill="${b.edge}"/><circle cx="39" cy="21" r="2" fill="${b.edge}"/>`;
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${ribbon}<circle cx="32" cy="26" r="20" fill="${b.fill}" stroke="${b.edge}" stroke-width="3"${dash}/>${mark}</svg>`;
 }
 
 function showLeaderboard(ranking) {
@@ -448,8 +676,11 @@ function showLeaderboard(ranking) {
     change = d === 0 ? `Unverändert seit ${trend.since.split('-').reverse().join('.')}.`
       : `${d > 0 ? '▲ +' : '▼ '}${d} Prozentpunkte seit ${trend.since.split('-').reverse().join('.')}.`;
   }
-  $('leaderboard-body').innerHTML = `<div class="small">Platz ${now.rank} von ${now.n}</div>
-    <div class="hint">Effizienz der letzten 7 Tage ${de(now.efficiency, 0)} % in der Gruppe „${groupName(now.class)}“. Du liegst vor ${now.percentile} % der Gruppe. ${change}</div>`;
+  const badge = badgeFor(now.percentile);
+  $('leaderboard-body').innerHTML = `<div class="lb" title="Abzeichen: Gold ab 95 %, Silber 85–95 %, Bronze 70–85 %, 50–70 % neutral, darunter Trostpreis">
+    <div class="badge">${badgeSvg(badge)}<b>${badge.name}</b></div>
+    <div class="txt"><div class="small">Platz ${now.rank} von ${now.n}</div>
+    <div class="hint">Effizienz der letzten 7 Tage ${de(now.efficiency, 0)} % in der Gruppe „${groupName(now.class)}“. Du liegst vor ${now.percentile} % der Gruppe. ${change}</div></div></div>`;
   const points = ranking.history.filter(h => h.class === now.class);
   const svg = $('leaderboard-chart');
   if (points.length < 2) { svg.hidden = true; return; }

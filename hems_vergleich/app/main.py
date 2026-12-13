@@ -241,6 +241,21 @@ def api_day():
     return jsonify({"date": day.isoformat(), "data": data, "note": note, "week": week_summary()})
 
 
+@app.get("/api/range")
+def api_range():
+    period = request.args.get("period", "")
+    if period not in ("week", "month", "year"):
+        return jsonify({"error": "Zeitraum unbekannt"}), 400
+    try:
+        anchor = date.fromisoformat(request.args.get("date", ""))
+    except ValueError:
+        try:
+            anchor = engine.today(ZoneInfo(ha.config()["time_zone"]))
+        except requests.RequestException as error:
+            return jsonify({"error": f"Home Assistant nicht erreichbar: {error}"}), 502
+    return jsonify(engine.aggregate(period, anchor))
+
+
 if __name__ == "__main__":
     threading.Thread(target=engine.scheduler, daemon=True).start()
     threading.Thread(target=community.scheduler, daemon=True).start()

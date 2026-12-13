@@ -473,3 +473,67 @@ def scheduler():
                 run_recent(days=7)
         except Exception as error:
             print(f"Nachtlauf: {error!r}", flush=True)
+
+
+def period_bounds(period, anchor):
+    """Erster und letzter Tag des Zeitraums (Woche ab Montag, Monat, Jahr), der `anchor` enthält."""
+    if period == "week":
+        start = anchor - timedelta(days=anchor.weekday())
+        return start, start + timedelta(days=6)
+    if period == "month":
+        start = anchor.replace(day=1)
+        nxt = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return start, nxt - timedelta(days=1)
+    if period == "year":
+        return anchor.replace(month=1, day=1), anchor.replace(month=12, day=31)
+    raise ValueError(period)
+
+
+def _combine(days):
+    """Summiert Tageswerte zu Kennzahlen des Zeitraums; Effizienz nach Potenzial gewichtet."""
+    kpi = {}
+    for entry in days:
+        for key, value in entry["kpi"].items():
+            if value is not None:
+                kpi[key] = kpi.get(key, 0.0) + value
+    kpi = {key: round(value, 2 if key.startswith("cost") else 1) for key, value in kpi.items()}
+    ref, act, opt = (kpi.get(k, 0.0) for k in ("cost_reference", "cost_actual", "cost_optimum"))
+    prices = [e["price_avg"] for e in days if e["price_avg"] is not None]
+    return {"kpi": kpi, "days": len(days),
+            "efficiency": None if not days else optimizer.efficiency(ref, act, opt),
+            "price_avg": round(sum(prices) / len(prices), 2) if prices else None}
+
+
+def aggregate(period, anchor):
+    """Auswertung über mehrere gespeicherte Tage: Woche, Monat oder Jahr.
+
+    Es zählen nur vollständige Tage, die mit den aktuellen Einstellungen gerechnet wurden.
+    Zurück kommen die Summe und eine Reihe je Tag (Woche, Monat) bzw. je Monat (Jahr).
+    """
+    first, last = period_bounds(period, anchor)
+    fp = fingerprint(config.load())
+    days = []
+    for name in stored_days():
+        day = date.fromisoformat(name)
+        if not first <= day <= last:
+            continue
+        data = read(day)
+        if not data or not data.get("complete") or data.get("fingerprint") != fp:
+            continue
+        prices = [v for v in data["series"]["price"] if v is not None]
+        days.append({"date": name, "kpi": data["kpi"],
+                     "price_avg": round(100 * sum(prices) / len(prices), 2) if prices else None})
+    result = _combine(days)
+    if period == "year":
+        months = {}
+        for entry in days:
+            months.setdefault(entry["date"][:7], []).append(entry)
+        buckets = [{"label": key, **_combine(group)} for key, group in sorted(months.items())]
+    else:
+        buckets = [{"label": entry["date"], **_combine([entry])} for entry in days]
+    for bucket in buckets:
+        bucket["efficiency"] = None if bucket["efficiency"] is None else round(bucket["efficiency"], 1)
+    efficiency = result["efficiency"]
+    return {"period": period, "from": first.isoformat(), "to": last.isoformat(),
+            "length": (last - first).days + 1, **result,
+            "efficiency": None if efficiency is None else round(efficiency, 1), "buckets": buckets}

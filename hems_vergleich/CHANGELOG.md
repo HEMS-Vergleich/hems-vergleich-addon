@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.4.20
+- Neu: Umschalter Tag, Woche, Monat und Jahr. Mit den Pfeilen blätterst du durch Wochen, Monate und Jahre. Kennzahlen, Effizienz (bei Monat und Jahr) und Ø Strompreis werden aus den gespeicherten Tagen berechnet, dazu Diagramme mit den Kosten je Tag bzw. Monat
+- Die Tagesleiste bleibt beim Scrollen sichtbar
+- Über den Kacheln steht, für welchen Zeitraum sie gelten („Heute bis 12:00 Uhr“, „Gestern“, Datum)
+- Optimum: „Sparpotential“ in Grün, Ohne Optimierung: „bereits gespart“
+- Community: Leaderboard mit Abzeichen (Gold ab 95 %, Silber ab 85 %, Bronze ab 70 %, darunter neutral bzw. Trostpreis) in den Community-Vergleich integriert
+- Dein Sparpotential als große Zahl, kürzere Texte bei Boxplot und Testdaten-Hinweis
+
 ## 0.4.19
 - Community-Vergleich: Solange es weniger als 20 echte Installationen gibt, zählen die Testinstallationen auch für die Vergleichsgruppen. Du siehst deine Position also von Anfang an, eine Fußnote nennt die Testsysteme. Die Texte „Noch zu wenige vergleichbare Systeme“ und „x von y Installationen sind in der Auswertung“ entfallen
 
