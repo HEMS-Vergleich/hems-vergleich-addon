@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.4.21
+- Community: Hinweis zur Auswertung nach Gerätekonfiguration auf hems-vergleich.org umformuliert
+
 ## 0.4.20
 - Neu: Umschalter Tag, Woche, Monat und Jahr. Mit den Pfeilen blätterst du durch Wochen, Monate und Jahre. Kennzahlen, Effizienz (bei Monat und Jahr) und Ø Strompreis werden aus den gespeicherten Tagen berechnet, dazu Diagramme mit den Kosten je Tag bzw. Monat
 - Die Tagesleiste bleibt beim Scrollen sichtbar
