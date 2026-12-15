@@ -18,6 +18,8 @@
   .legend i.line { height:0; width:20px; border-top:3px solid var(--chart-netz); border-radius:0; }
   .legend i.area { height:12px; width:20px; border-radius:2px; border-top:2px solid var(--chart-pv); background:color-mix(in srgb, var(--chart-pv) 22%, transparent); }
   details summary { cursor:pointer; font-weight:600; }
+  .cta-block { text-align:center; margin-top:var(--space-3); }
+  .cta-block p { margin:0 0 var(--space-2); }
   .teaser { display:grid; }
   .teaser > * { grid-area:1 / 1; }
   .teaser .blurred { filter:blur(7px); user-select:none; pointer-events:none; opacity:.8; }
@@ -42,6 +44,7 @@
   .boxplot th, .boxplot td { white-space:normal; }
   .boxplot th.med, .boxplot td.med { white-space:nowrap; }
   .boxplot td:first-child { overflow-wrap:anywhere; }
+  @media (max-width:560px) { .seg { flex:1 0 100%; } .seg button { flex:1; } .daynav { gap:var(--space-1); } }
   @media (max-width:560px) { .boxplot th:nth-child(2) { width:38%; } .boxplot th, .boxplot td { padding-left:var(--space-1); padding-right:var(--space-1); } }
   .boxplot th { text-align:left; color:var(--text-muted); font:500 13px/18px var(--font-sans); padding:var(--space-1) var(--space-2); }
   .boxplot th.med, .boxplot td.med { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -65,6 +68,8 @@
   /* Effizienz-Kacheln bleiben bei Tag und Woche, bei Monat und Jahr zeigen sie den Zeitraum */
   #content[data-mode="day"] .range-hero, #content[data-mode="week"] .range-hero,
   #content[data-mode="month"] .hero-keep, #content[data-mode="year"] .hero-keep { display:none; }
+  table.boxplot tr { cursor:pointer; }
+  table.boxplot tr.detail td { font-size:13px; color:var(--text-muted); background:var(--surface-sunken, transparent); }
   .bars rect { shape-rendering:crispEdges; }
   .cta.disabled { background:var(--border); color:var(--text-muted); cursor:not-allowed; pointer-events:none; }
   .cta.disabled:hover { filter:none; }
@@ -92,7 +97,7 @@
   <div id="savings" class="savings"></div>
   <div id="community-body"></div>
   <div id="leaderboard" hidden>
-    <h3 class="sub">Leaderboard</h3>
+    <h3 class="sub">Dein Rang</h3>
     <div id="leaderboard-body"></div>
     <svg id="leaderboard-chart" viewBox="0 0 300 60" width="100%" height="60" role="img" aria-label="Verlauf deiner Platzierung" hidden></svg>
   </div>
@@ -145,7 +150,6 @@
     <div class="legend">
       <span><i class="line"></i>Gemessen</span>
       <span><i class="area"></i>Optimum</span>
-      <span class="hint">über 0: Bezug · unter 0: Einspeisung</span>
     </div>
     <div class="chart" id="chart-power"></div>
     <h2 style="margin-top:var(--space-4)">Strompreis</h2>
@@ -238,12 +242,12 @@ function render(week) {
   // Vor 16 Uhr deckt die Zahl nur einen kleinen Teil des Tages ab
   if (isToday && untilHour < 16) note += ` · ausgewertet: 0:00 bis ${until} Uhr, noch nicht belastbar`;
   if (data.efficiency == null) note = 'Kaum etwas zu optimieren (unter 5 ct Unterschied).';
-  else if (data.efficiency > 100) note += ' Über 100 %: Messwerte oder Annahmen passen nicht ganz zusammen.';
+  else if (data.efficiency > 100) note += ' Über 100 %: Messwerte stimmen nicht, oder du verschiebst Lasten, die wir als nicht verschiebbar angenommen haben.';
   else if (data.efficiency < 0) note += ' Unter 0 %: teurer als die Benchmark.';
   $('eff-note').textContent = note.trim();
   $('week').textContent = week.efficiency == null ? '–' : `${de(week.efficiency, 0)} %`;
   $('week-note').textContent = week.efficiency != null
-    ? `letzte ${week.days} vollständige Tage, ${de(week.achieved_eur, 2)} € von ${de(week.potential_eur, 2)} € möglich`
+    ? `${de(week.achieved_eur, 2)} € gespart, möglich sind ${de(week.potential_eur, 2)} €`
     : week.days ? 'In den letzten Tagen gab es kaum etwas zu optimieren.'
     : week.recomputing ? 'Wird neu berechnet … die Zahl erscheint in Kürze.'
     : 'Noch kein vollständiger Tag berechnet. Es fehlen Messwerte oder Börsenpreise für die letzten Tage.';
@@ -254,10 +258,10 @@ function render(week) {
   const ymd = (d) => d.toLocaleDateString('sv-SE', { timeZone: data.time_zone });
   const dayStr = ymd(new Date(data.series.time[0] * 1000));
   const yest = new Date(Date.now() - 86400000);
-  const when = isToday ? `Heute bis ${until} Uhr`
-    : dayStr === ymd(yest) ? 'Gestern'
+  const when = isToday ? `heute bis ${until}`
+    : dayStr === ymd(yest) ? 'gestern'
     : new Date(data.series.time[0] * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: data.time_zone });
-  $('cards-title').textContent = `Kennzahlen für ${when}`;
+  $('cards-title').textContent = `Kennzahlen, ${when}`;
 
   renderCards(k);
 
@@ -271,7 +275,7 @@ function renderCards(k) {
   const card = (label, value, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${sub || ''}</div></div>`;
   $('cards').innerHTML = [
     card('Stromkosten', `${de(k.cost_actual, 2)} €`, 'gemessen, Bezug minus Einspeiseerlös'),
-    card('Optimum', `${de(k.cost_optimum, 2)} €`, `<strong class="gain">Sparpotential ${de(k.cost_actual - k.cost_optimum, 2)} €</strong>`),
+    card('Optimum', `${de(k.cost_optimum, 2)} €`, `<strong class="gain">${k.cost_actual > k.cost_optimum ? `Sparpotential ${de(k.cost_actual - k.cost_optimum, 2)} €` : 'Optimum erreicht'}</strong>`),
     card('Ohne Optimierung', `${de(k.cost_reference, 2)} €`, `bereits gespart: ${de(k.cost_reference - k.cost_actual, 2)} €`),
     card('Verbrauch', `${de(k.consumption_kwh)} kWh`, (() => {
       const two = k.ev2_home_kwh != null;   // mit zwei Autos Auto 1 und Auto 2, sonst nur Auto
@@ -447,13 +451,13 @@ function renderRange() {
   if (empty) return;
   const k = r.kpi;
   const title = rangeTitle(r);
-  $('cards-title').textContent = `Kennzahlen für ${title}`;
+  $('cards-title').textContent = `Kennzahlen, ${title}`;
   $('range-eff').textContent = r.efficiency == null ? '–' : `${de(r.efficiency, 0)} %`;
   const potential = k.cost_reference - k.cost_optimum, achieved = k.cost_reference - k.cost_actual;
   const until = latest && latest < r.to ? latest : r.to;   // laufende Zeiträume nur bis heute zählen
   const elapsed = Math.round((new Date(until + 'T12:00:00') - new Date(r.from + 'T12:00:00')) / 86400000) + 1;
   $('range-note').textContent = `${r.days} von ${elapsed} Tagen ausgewertet` +
-    (r.efficiency != null ? `, ${de(achieved, 2)} € von ${de(potential, 2)} € möglich` : ', kaum etwas zu optimieren');
+    (r.efficiency != null ? `, ${de(achieved, 2)} € gespart, möglich sind ${de(potential, 2)} €` : ', kaum etwas zu optimieren');
   $('range-price').textContent = r.price_avg == null ? '–' : `${de(r.price_avg, 1)} ct/kWh`;
   renderCards(k);
   drawRange();
@@ -546,14 +550,12 @@ const CONFIG_INCOMPLETE = {{ 'true' if missing else 'false' }};
 const clamp = v => Math.max(0, Math.min(100, Number(v)));
 
 // Ohne Teilen: unscharfer Platzhalter (keine echten Werte) und Weg zur Einstellung.
-function teaser(title, text, blurred) {
+// Aufforderung zum Teilen: ersetzt bei ausgeschaltetem Teilen die Zahlen durch „?“
+function ctaBlock() {
   const button = CONFIG_INCOMPLETE
     ? '<span class="cta disabled" role="link" aria-disabled="true">Vergleich aktivieren</span><p class="hint">Schließe vorher die Konfiguration ab.</p>'
     : '<a class="cta" href="config#community">Vergleich aktivieren</a>';
-  return `<div class="teaser">
-    <div class="blurred" aria-hidden="true">${blurred}</div>
-    <div class="over"><strong>${title}</strong><p class="hint">${text}</p>${button}</div>
-  </div>`;
+  return `<div class="cta-block"><p class="hint">Deine Werte erscheinen, sobald du deine Kennzahlen teilst.</p>${button}</div>`;
 }
 
 // Spar-Kachel: Abstand zu den besten 5 % (95. Perzentil aller Haushalte), in Euro der letzten Tage.
@@ -563,9 +565,7 @@ function renderSavings(info) {
   const top = everyone ? Number(everyone.q[18]) : null;
   const tile = (label, value, hint, cls = '') => `<div class="gain-tile"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="hint">${hint}</div></div>`;
   if (!info.share) {
-    box.innerHTML = teaser('Wie viel kannst du mit einem besseren HEMS sparen?',
-      'Dein Wert erscheint, sobald du deine Kennzahlen teilst. Die Zahlen im Hintergrund sind ein Platzhalter.',
-      tile('Dein Sparpotential', '+ 3,20 €', 'mehr Ersparnis in den letzten 7 Tagen, wenn dein HEMS so effizient wäre wie die besten 5 %.'));
+    box.innerHTML = tile('Dein Sparpotential', '? €', 'mehr Ersparnis in den letzten 7 Tagen, wenn dein HEMS so effizient wäre wie die besten 5 %.') + ctaBlock();
     return;
   }
   const own = info.own_efficiency, potential = info.week && info.week.potential_eur;
@@ -611,20 +611,29 @@ function renderBoxplot(info) {
   const rows = [{ name: 'Alle Haushalte', total: true, ...overview.efficiency }, ...(overview.by_hems || [])];
   const table = document.createElement('table');
   table.className = 'boxplot';
-  table.innerHTML = '<thead><tr><th>HEMS</th><th>Effizienz, 0 bis 100 %</th><th class="med">Median</th></tr></thead>';
+  table.innerHTML = '<thead><tr><th>HEMS</th><th>Effizienz</th><th class="med">Median</th></tr></thead>';
   const body = document.createElement('tbody');
   for (const row of rows) {
     const mine = own != null && (row.total || (info.hems && row.name === info.hems));
     const tr = document.createElement('tr');
     tr.className = (row.total ? 'total ' : '') + (mine && !row.total ? 'own' : '');
     tr.tabIndex = 0;
-    const text = `${row.name}: Median ${de(row.p50, 0)} %, mittlere Hälfte ${de(row.p25, 0)} bis ${de(row.p75, 0)} %, mittlere 80 % ${de(row.p10, 0)} bis ${de(row.p90, 0)} %, ${row.n} Haushalte` +
+    const hide = !info.share;   // ohne Teilen: nur die Namen, alle Zahlen als „?“
+    const text = hide ? `${row.name}: Werte erscheinen, sobald du deine Kennzahlen teilst` : `${row.name}: Median ${de(row.p50, 0)} %, mittlere Hälfte ${de(row.p25, 0)} bis ${de(row.p75, 0)} %, mittlere 80 % ${de(row.p10, 0)} bis ${de(row.p90, 0)} %, ${row.n} Haushalte` +
       (mine ? `, gelber Strich: deine Effizienz der letzten 7 Tage ${de(own, 0)} %` : '');
     tr.title = text; tr.setAttribute('aria-label', text);
     const name = document.createElement('td'); name.textContent = row.name;
-    const bar = document.createElement('td'); bar.className = 'bar'; bar.innerHTML = barSvg(row, mine ? own : null);
-    const med = document.createElement('td'); med.className = 'med'; med.textContent = de(row.p50, 0) + ' %';
+    const bar = document.createElement('td'); bar.className = 'bar'; if (hide) { bar.textContent = '?'; bar.style.textAlign = 'center'; } else bar.innerHTML = barSvg(row, mine ? own : null);
+    const med = document.createElement('td'); med.className = 'med'; med.textContent = hide ? '?' : de(row.p50, 0) + ' %';
     tr.append(name, bar, med);
+    tr.onclick = () => {              // Antippen (Handy) zeigt dieselben Details wie das Mouse-over
+      const open = tr.nextElementSibling && tr.nextElementSibling.classList.contains('detail');
+      body.querySelectorAll('tr.detail').forEach(d => d.remove());
+      if (open) return;
+      const d = document.createElement('tr'); d.className = 'detail';
+      const cell = document.createElement('td'); cell.colSpan = 3; cell.textContent = text;
+      d.append(cell); tr.after(d);
+    };
     body.append(tr);
   }
   table.append(body);
@@ -638,7 +647,7 @@ async function loadCommunity() {
     renderSavings(info);
     renderBoxplot(info);
     const box = $('community-body');
-    if (!info.share) { box.innerHTML = ''; return; }
+    if (!info.share) { box.innerHTML = ''; showLeaderboardPlaceholder(); return; }
     if (info.last_error) { box.textContent = 'Senden fehlgeschlagen: ' + info.last_error; return; }
     if (!info.overview) { box.textContent = 'Der Vergleich erscheint nach dem ersten Senden.'; return; }
     box.innerHTML = '';
@@ -659,9 +668,20 @@ function badgeSvg(b) {
   const dash = b.fill === 'none' ? ' stroke-dasharray="3 3"' : '';
   const mark = b.star
     ? `<path d="M32 12 l3.6 7.4 8.1 1.1 -5.9 5.7 1.4 8.1 -7.2 -3.9 -7.2 3.9 1.4 -8.1 -5.9 -5.7 8.1 -1.1z" fill="#fff" opacity=".9"/>`
+    : b.unknown ? `<text x="32" y="36" text-anchor="middle" font-size="22" font-weight="700" fill="${b.edge}">?</text>`
     : b.small ? `<path d="M24 28 q8 8 16 0" fill="none" stroke="${b.edge}" stroke-width="2.5" stroke-linecap="round"/><circle cx="25" cy="21" r="2" fill="${b.edge}"/><circle cx="39" cy="21" r="2" fill="${b.edge}"/>`
     : `<path d="M22 28 h20" stroke="${b.edge}" stroke-width="2.5" stroke-linecap="round"/><circle cx="25" cy="21" r="2" fill="${b.edge}"/><circle cx="39" cy="21" r="2" fill="${b.edge}"/>`;
   return `<svg viewBox="0 0 64 64" aria-hidden="true">${ribbon}<circle cx="32" cy="26" r="20" fill="${b.fill}" stroke="${b.edge}" stroke-width="3"${dash}/>${mark}</svg>`;
+}
+
+function showLeaderboardPlaceholder() {
+  $('leaderboard').hidden = false;
+  $('leaderboard-chart').hidden = true;
+  const badge = { name: '?', fill: 'none', edge: '#8a93a0', star: false, unknown: true };
+  $('leaderboard-body').innerHTML = `<div class="lb">
+    <div class="badge">${badgeSvg(badge)}<b>?</b></div>
+    <div class="txt"><div class="small">Platz ? von ?</div>
+    <div class="hint">In der Gruppe „?“ liegst du vor ? % der anderen. ? Prozentpunkte seit ?.</div></div></div>`;
 }
 
 function showLeaderboard(ranking) {
@@ -680,7 +700,7 @@ function showLeaderboard(ranking) {
   $('leaderboard-body').innerHTML = `<div class="lb" title="Abzeichen: Gold ab 95 %, Silber 85–95 %, Bronze 70–85 %, 50–70 % neutral, darunter Trostpreis">
     <div class="badge">${badgeSvg(badge)}<b>${badge.name}</b></div>
     <div class="txt"><div class="small">Platz ${now.rank} von ${now.n}</div>
-    <div class="hint">Effizienz der letzten 7 Tage ${de(now.efficiency, 0)} % in der Gruppe „${groupName(now.class)}“. Du liegst vor ${now.percentile} % der Gruppe. ${change}</div></div></div>`;
+    <div class="hint">In der Gruppe „${groupName(now.class)}“ liegst du vor ${now.percentile} % der anderen. ${change}</div></div></div>`;
   const points = ranking.history.filter(h => h.class === now.class);
   const svg = $('leaderboard-chart');
   if (points.length < 2) { svg.hidden = true; return; }

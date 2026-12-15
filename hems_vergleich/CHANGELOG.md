@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.4.22
+- Community-Vergleich ohne Teilen: gleiche Struktur wie mit geteilten Daten, aber alle Zahlen als „?“, dazu die Aufforderung zum Aktivieren
+- „Leaderboard“ heißt jetzt „Dein Rang“, Texte gekürzt (Rang, Boxplot-Kopf, Effizienz-Kachel „x € gespart, möglich sind y €“)
+- Boxplot: Antippen zeigt auf dem Handy die Details wie das Mouse-over
+- Dashboard: Überschrift „Kennzahlen, heute bis 08:45“, Zeitraum-Leiste mobil in zwei Zeilen, Hinweis bei über 100 % neu formuliert, „Optimum erreicht“ statt negativem Sparpotential, Legende zum Vorzeichen im Diagramm entfernt
+
 ## 0.4.21
 - Community: Hinweis zur Auswertung nach Gerätekonfiguration auf hems-vergleich.org umformuliert
 
